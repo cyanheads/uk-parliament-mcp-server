@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.3.0](changelog/0.3.x/0.3.0.md) — 2026-11-28 · ⚠️ Breaking
+
+A new ukparl_get_constituency tool for seats, their MPs and election results; every upstream failure now carries a typed reason; ukparl_search_questions IDs become decimal strings; ukparl_search_divisions first pages report the official total.
+
 ## [0.2.0](changelog/0.2.x/0.2.0.md) — 2026-11-15 · ⚠️ Breaking
 
 Written ministerial statements search, limit-sized pages, shared output schemas that shrink tools/list from 354,951 B to 267,492 B, and a published agent skill. Removes per-item fields every page repeated and replaces attempt_timeout with a 45 s call deadline.
