@@ -5,7 +5,7 @@
 
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ukparlSearchDivisions } from '@/mcp-server/tools/definitions/ukparl-search-divisions.tool.js';
 import {
   advanceCollectionCursor,
@@ -18,7 +18,10 @@ import {
 import {
   commonsDivision,
   installDivisions,
+  isCountRequest,
   lordsDivision,
+  searchRows,
+  stalled,
 } from '../services/divisions/divisions-fixtures.js';
 import { renderedPayload, text } from './rendered-payload.js';
 
@@ -45,6 +48,60 @@ function upstreamSlice<T>(house: 'commons' | 'lords', rows: T[], url: URL): T[] 
 }
 function searchParam(house: 'commons' | 'lords', url: URL, name: 'skip' | 'take') {
   return url.searchParams.get(house === 'commons' ? `queryParameters.${name}` : name);
+}
+/** Page requests only, without the count a first search page sends beside them. */
+function pageRequests(requests: URL[]): URL[] {
+  return requests.filter((url) => !isCountRequest(url));
+}
+/** The notice sentence a first search page adds when its total is unavailable. */
+function totalUnavailable(why: string): string {
+  return ` Search total unavailable: ${why}. Repeat this first-page search for totalCount, or follow page.nextCursor while page.hasMore is true.`;
+}
+/** A reply's structuredContent without what the count adds or the retrieval clock. */
+function withoutTotal(result: Result): unknown {
+  const {
+    totalCount: _total,
+    notice: _notice,
+    ...rest
+  } = result.structuredContent as Record<string, unknown>;
+  return withoutRetrieval(rest);
+}
+function withoutRetrieval(value: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(value, (key, item) => (key === 'retrievedAt' ? undefined : item)),
+  );
+}
+/** Each request answers after its delay in fake time, or never when the delay is undefined. */
+function timedVotes(answer: (url: URL) => { afterMs?: number; body: unknown }) {
+  const requests: { url: URL; signal: AbortSignal }[] = [];
+  initParliamentHttp({
+    exchange: (url, _timeoutMs, _ctx, signal) => {
+      requests.push({ url: new URL(url), signal });
+      const { afterMs, body } = answer(url);
+      if (afterMs === undefined) return stalled(signal);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve(Response.json(body)), afterMs);
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      });
+    },
+  });
+  return requests;
+}
+/** When a call settled on the fake clock, so a test can pin its exact settlement time. */
+function track(promise: Promise<unknown>) {
+  const state: { settledAt?: number } = {};
+  const mark = () => {
+    state.settledAt = Date.now();
+  };
+  promise.then(mark, mark);
+  return state;
 }
 /** `hint`, when given, is the tool's own declared recovery, which no throw-site hint may replace. */
 function error(result: Result, reason: string, hint?: string) {
@@ -103,7 +160,10 @@ async function reconstruct(
   return restored;
 }
 
-afterEach(disposeParliamentHttp);
+afterEach(() => {
+  disposeParliamentHttp();
+  vi.useRealTimers();
+});
 describe('ukparl_search_divisions', () => {
   it.each([
     { MemberId: 1, MemberVotedAye: true, MemberVotedNo: true, MemberWasTeller: false },
@@ -118,7 +178,10 @@ describe('ukparl_search_divisions', () => {
     });
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({
-      error: { code: JsonRpcErrorCode.ValidationError },
+      error: {
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        data: { reason: 'upstream_contract_mismatch', retryable: false },
+      },
     });
     expect(result.structuredContent).not.toHaveProperty('items');
   });
@@ -131,20 +194,30 @@ describe('ukparl_search_divisions', () => {
     const result = await runToolContract(ukparlSearchDivisions, { house: 'lords', memberId: '1' });
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({
-      error: { code: JsonRpcErrorCode.ValidationError },
+      error: {
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        data: { reason: 'upstream_contract_mismatch', retryable: false },
+      },
     });
     expect(result.structuredContent).not.toHaveProperty('items');
   });
   it.each(['commons', 'lords'] as const)(
     'keeps empty %s member-voting pages honest at the cap and past the end',
     async (house) => {
-      const requests = installDivisions(() => []);
+      const requests = installDivisions((url) => (isCountRequest(url) ? 0 : []));
       const selection = { house, mode: 'search', memberId: '1' };
-      const first = output(
-        await runToolContract(ukparlSearchDivisions, { house, memberId: '1', limit: 999 }),
-      );
+      const firstResult = await runToolContract(ukparlSearchDivisions, {
+        house,
+        memberId: '1',
+        limit: 999,
+      });
+      const first = output(firstResult);
       expect(first.page).toEqual({ returned: 0, hasMore: false });
       expect(first.items).toEqual([]);
+      // A zero count agrees with an empty page; the trailer carries it as the structured surface does.
+      expect(firstResult.structuredContent).toMatchObject({ totalCount: 0 });
+      expect(renderedPayload(text(firstResult)).totalCount).toBe(0);
+      expect(text(firstResult)).toContain('No matching rows');
       const cursor = advanceCollectionCursor(
         readCollectionCursor(undefined, {
           source: `${house}_votes`,
@@ -154,14 +227,19 @@ describe('ukparl_search_divisions', () => {
         }),
         99,
       );
-      const past = output(
-        await runToolContract(ukparlSearchDivisions, { house, memberId: '1', limit: 999, cursor }),
-      );
+      const pastResult = await runToolContract(ukparlSearchDivisions, {
+        house,
+        memberId: '1',
+        limit: 999,
+        cursor,
+      });
+      const past = output(pastResult);
       expect(past.page).toEqual({ returned: 0, hasMore: false });
-      expect(
-        requests.at(-1)!.searchParams.get(house === 'commons' ? 'queryParameters.skip' : 'skip'),
-      ).toBe('99');
-      expect(requests).toHaveLength(2);
+      expect(pastResult.structuredContent).not.toHaveProperty('totalCount');
+      expect(searchParam(house, pageRequests(requests).at(-1)!, 'skip')).toBe('99');
+      // Only the first page asks for a count.
+      expect(requests.filter(isCountRequest)).toHaveLength(1);
+      expect(pageRequests(requests)).toHaveLength(2);
     },
   );
   it('reconstructs a member-voting search summary and nested memberVote without losing source metadata', async () => {
@@ -206,7 +284,9 @@ describe('ukparl_search_divisions', () => {
               publishedDivision: { ...lordsDivision(42 + index), title: '文'.repeat(1200) },
             },
       );
-      const requests = installDivisions((url) => upstreamSlice(house, rows, url));
+      const requests = installDivisions((url) =>
+        isCountRequest(url) ? rows.length : upstreamSlice(house, rows, url),
+      );
       const ids: string[] = [];
       let cursor: string | undefined;
       // Page one asks for 2; the cursor then resumes at offset 2 under limit 3.
@@ -221,16 +301,19 @@ describe('ukparl_search_divisions', () => {
           ...(cursor ? { cursor } : {}),
         });
         const value = output(result);
-        expect(requests.at(-1)!.origin).toBe(
+        const page = pageRequests(requests).at(-1)!;
+        expect(page.origin).toBe(
           house === 'commons'
             ? 'https://commonsvotes-api.parliament.uk'
             : 'https://lordsvotes-api.parliament.uk',
         );
-        expect(searchParam(house, requests.at(-1)!, 'skip')).toBe(String(ids.length));
-        expect(searchParam(house, requests.at(-1)!, 'take')).toBe(String(limit + 1));
+        expect(searchParam(house, page, 'skip')).toBe(String(ids.length));
+        expect(searchParam(house, page, 'take')).toBe(String(limit + 1));
         expect(value.items!.map((row) => row.divisionId)).toEqual(expected);
         expect(value.page).toMatchObject({ returned: expected.length });
         expect(value.page).not.toHaveProperty('total');
+        if (cursor) expect(result.structuredContent).not.toHaveProperty('totalCount');
+        else expect(result.structuredContent).toMatchObject({ totalCount: 5 });
         for (const row of value.items!) {
           ids.push(row.divisionId);
           expect(row.memberVote).toEqual({
@@ -254,40 +337,59 @@ describe('ukparl_search_divisions', () => {
       }
       expect(cursor).toBeUndefined();
       expect(ids).toEqual(['42', '43', '44', '45', '46']);
-      expect(requests).toHaveLength(2);
+      expect(requests.filter(isCountRequest)).toHaveLength(1);
+      expect(pageRequests(requests)).toHaveLength(2);
     },
   );
   it.each(['commons', 'lords'] as const)(
-    'uses the exact %s search query and limit+1 without invented totals',
+    'uses the exact %s search query and limit+1, and reports the count beside it as totalCount',
     async (house) => {
-      const requests = installDivisions(() =>
+      const requests = installDivisions((url) =>
+        isCountRequest(url)
+          ? 1588
+          : house === 'commons'
+            ? [42, 43, 44].map((id) => ({
+                MemberId: 1,
+                MemberVotedAye: id !== 43,
+                MemberVotedNo: id === 43,
+                MemberWasTeller: id === 42,
+                PublishedDivision: commonsDivision(id),
+              }))
+            : [42, 43, 44].map((id) => ({
+                memberId: 1,
+                memberWasContent: id !== 43,
+                memberWasTeller: id === 42,
+                publishedDivision: lordsDivision(id),
+              })),
+      );
+      const reply = await runToolContract(ukparlSearchDivisions, {
+        house,
+        query: ' Synthetic ',
+        memberId: '001',
+        startDate: '2024-01-01',
+        endDate: '2024-03-01',
+        limit: 2,
+      });
+      const result = output(reply);
+      expect(requests).toHaveLength(2);
+      const [url] = pageRequests(requests) as [URL];
+      const count = requests.find(isCountRequest)!;
+      expect(`${count.origin}${count.pathname}`).toBe(
         house === 'commons'
-          ? [42, 43, 44].map((id) => ({
-              MemberId: 1,
-              MemberVotedAye: id !== 43,
-              MemberVotedNo: id === 43,
-              MemberWasTeller: id === 42,
-              PublishedDivision: commonsDivision(id),
-            }))
-          : [42, 43, 44].map((id) => ({
-              memberId: 1,
-              memberWasContent: id !== 43,
-              memberWasTeller: id === 42,
-              publishedDivision: lordsDivision(id),
-            })),
+          ? 'https://commonsvotes-api.parliament.uk/data/divisions.json/searchTotalResults'
+          : 'https://lordsvotes-api.parliament.uk/data/Divisions/searchTotalResults',
       );
-      const result = output(
-        await runToolContract(ukparlSearchDivisions, {
-          house,
-          query: ' Synthetic ',
-          memberId: '001',
-          startDate: '2024-01-01',
-          endDate: '2024-03-01',
-          limit: 2,
-        }),
+      // The count carries the page's filters, teller flag included, and no skip or take.
+      expect(count.searchParams.get(house === 'commons' ? 'queryParameters.skip' : 'skip')).toBe(
+        null,
       );
-      expect(requests).toHaveLength(1);
-      const url = requests[0]!;
+      expect(
+        count.searchParams.get(
+          house === 'commons'
+            ? 'queryParameters.includeWhenMemberWasTeller'
+            : 'IncludeWhenMemberWasTeller',
+        ),
+      ).toBe('true');
       expect(url.hostname).toBe(
         house === 'commons' ? 'commonsvotes-api.parliament.uk' : 'lordsvotes-api.parliament.uk',
       );
@@ -322,7 +424,10 @@ describe('ukparl_search_divisions', () => {
       ]);
       expect(result.page).toMatchObject({ returned: 2, hasMore: true });
       expect(result.page).not.toHaveProperty('total');
-      expect(result).not.toHaveProperty('totalCount');
+      // Enrichment only: both surfaces carry it, and the page payload never does.
+      expect(reply.structuredContent).toMatchObject({ totalCount: 1588 });
+      expect(renderedPayload(text(reply)).totalCount).toBe(1588);
+      expect(text(reply)).not.toContain('Search total unavailable');
       expect(result.source).toMatchObject({ api: `${house}_votes`, url: url.href });
       for (const record of result.items!) {
         expect(record.detailLevel).toBe('summary');
@@ -358,7 +463,7 @@ describe('ukparl_search_divisions', () => {
       const defaulted = await runToolContract(ukparlSearchDivisions, { house });
       expect(text(defaulted)).toContain('No matching rows');
       expect(defaulted.structuredContent).toMatchObject({ applied: { limit: 5 } });
-      expect(requests.map((url) => searchParam(house, url, 'take'))).toEqual([
+      expect(pageRequests(requests).map((url) => searchParam(house, url, 'take'))).toEqual([
         String(cap + 1),
         String(cap + 1),
         '6',
@@ -374,9 +479,7 @@ describe('ukparl_search_divisions', () => {
       );
       const past = output(await runToolContract(ukparlSearchDivisions, { house, cursor }));
       expect(past.page).toEqual({ returned: 0, hasMore: false });
-      expect(
-        requests.at(-1)!.searchParams.get(house === 'commons' ? 'queryParameters.skip' : 'skip'),
-      ).toBe('99');
+      expect(searchParam(house, pageRequests(requests).at(-1)!, 'skip')).toBe('99');
     },
   );
 
@@ -607,7 +710,9 @@ describe('ukparl_search_divisions', () => {
 
   it('rejects reversed dates, malformed and changed-filter cursors before exchange, and resumes under a changed limit', async () => {
     const rows = [42, 43, 44].map((id) => commonsDivision(id));
-    const requests = installDivisions((url) => upstreamSlice('commons', rows, url));
+    const requests = installDivisions((url) =>
+      isCountRequest(url) ? rows.length : upstreamSlice('commons', rows, url),
+    );
     error(
       await runToolContract(ukparlSearchDivisions, {
         house: 'commons',
@@ -629,9 +734,10 @@ describe('ukparl_search_divisions', () => {
       error(
         await runToolContract(ukparlSearchDivisions, input),
         'invalid_cursor',
-        'Repeat the same tool and filters without cursor or contentCursor to start again.',
+        'Repeat ukparl_search_divisions with the same filters and no cursor or contentCursor to start again.',
       );
-    expect(requests).toHaveLength(1);
+    // The first page and its count; a rejected cursor sends neither.
+    expect(requests.map(isCountRequest).sort()).toEqual([false, true]);
     const resumed = output(
       await runToolContract(ukparlSearchDivisions, { house: 'commons', limit: 2, cursor }),
     );
@@ -639,7 +745,7 @@ describe('ukparl_search_divisions', () => {
     expect(resumed.page).toEqual({ returned: 2, hasMore: false });
     expect(searchParam('commons', requests.at(-1)!, 'skip')).toBe('1');
     expect(searchParam('commons', requests.at(-1)!, 'take')).toBe('3');
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
   });
 
   it.each(['commons', 'lords'] as const)(
@@ -659,6 +765,31 @@ describe('ukparl_search_divisions', () => {
       expect(malformed.isError).toBe(true);
       expect(malformed.structuredContent).not.toHaveProperty('found');
       expect(requests).toHaveLength(2);
+    },
+  );
+
+  it.each(['commons', 'lords'] as const)(
+    'reports a stalled %s division detail as call_deadline_exceeded, never as found=false',
+    async (house) => {
+      vi.useFakeTimers();
+      initParliamentHttp({
+        exchange: (_url, _timeoutMs, _ctx, signal) =>
+          new Promise<Response>((_resolve, reject) =>
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+          ),
+      });
+      const pending = runToolContract(ukparlSearchDivisions, {
+        house,
+        mode: 'detail',
+        divisionId: '42',
+      });
+      await vi.advanceTimersByTimeAsync(45_000);
+      const result = await pending;
+      expect(result.structuredContent).toMatchObject({
+        error: { code: JsonRpcErrorCode.Timeout },
+      });
+      expect(result.structuredContent).not.toHaveProperty('found');
+      error(result, 'call_deadline_exceeded');
     },
   );
 
@@ -787,7 +918,9 @@ describe('ukparl_search_divisions', () => {
           ? { ...commonsDivision(100 + i), Title: `${i} ${'文é'.repeat(200 + (i % 3) * 30)}` }
           : { ...lordsDivision(100 + i), title: `${i} ${'文é'.repeat(200 + (i % 3) * 30)}` },
       );
-      const requests = installDivisions((url) => upstreamSlice(house, rows, url));
+      const requests = installDivisions((url) =>
+        isCountRequest(url) ? rows.length : upstreamSlice(house, rows, url),
+      );
       const ids: string[] = [];
       let cursor: string | undefined;
       for (const [index, returned] of pages.entries()) {
@@ -802,9 +935,12 @@ describe('ukparl_search_divisions', () => {
         expect(value.items).toHaveLength(returned);
         expect(value.page).toMatchObject({ returned, hasMore: !last });
         expect(value.page).not.toHaveProperty('total');
-        expect(result.structuredContent).not.toHaveProperty('totalCount');
-        expect(searchParam(house, requests.at(-1)!, 'skip')).toBe(String(ids.length));
-        expect(searchParam(house, requests.at(-1)!, 'take')).toBe(String(cap + 1));
+        // Only the first page reports the count; continuations already know it.
+        if (index === 0) expect(result.structuredContent).toMatchObject({ totalCount: 30 });
+        else expect(result.structuredContent).not.toHaveProperty('totalCount');
+        const page = pageRequests(requests).at(-1)!;
+        expect(searchParam(house, page, 'skip')).toBe(String(ids.length));
+        expect(searchParam(house, page, 'take')).toBe(String(cap + 1));
         expect(result.structuredContent).toMatchObject({
           requestedLimit: 999,
           applied: { limit: cap, returned },
@@ -812,7 +948,7 @@ describe('ukparl_search_divisions', () => {
         });
         if (last) expect(result.structuredContent).not.toHaveProperty('truncation');
         // Provenance rides once on the payload; per-item repeats stay on detail.
-        expect(value.source).toMatchObject({ api: `${house}_votes`, url: requests.at(-1)!.href });
+        expect(value.source).toMatchObject({ api: `${house}_votes`, url: page.href });
         for (const row of value.items!)
           for (const field of [
             'source',
@@ -904,7 +1040,9 @@ describe('ukparl_search_divisions', () => {
     const active = Promise.withResolvers<void>();
     let started = 0;
     initParliamentHttp({
-      exchange: async () => {
+      exchange: async (url) => {
+        // A count answers at once, so only page requests hold the two origin slots.
+        if (isCountRequest(url)) return Response.json(0);
         started++;
         if (started === 2) active.resolve();
         await released.promise;
@@ -949,5 +1087,261 @@ describe('ukparl_search_divisions', () => {
         recovery: expect.stringContaining('ukparl_search_divisions'),
       }),
     );
+  });
+
+  describe('first-page search totals', () => {
+    /** Three Commons rows read under limit 2: a page with more to follow. */
+    const rows = searchRows('commons', undefined, 3);
+    const input = { house: 'commons', limit: 2 };
+    /** One first-page call whose count answers as `count` says; its transport is discarded after. */
+    async function firstPage(count: () => unknown) {
+      const requests = installDivisions((url) => (isCountRequest(url) ? count() : rows));
+      const result = await runToolContract(ukparlSearchDivisions, input);
+      disposeParliamentHttp();
+      return { result, requests };
+    }
+
+    it.each([
+      ['commons', undefined],
+      ['commons', '4602'],
+      ['lords', undefined],
+      ['lords', '4956'],
+    ] as const)(
+      'reports a %s under-cap page count (member %s) as totalCount on both surfaces',
+      async (house, memberId) => {
+        const requests = installDivisions((url) =>
+          isCountRequest(url) ? 3 : searchRows(house, memberId, 3),
+        );
+        const result = await runToolContract(ukparlSearchDivisions, {
+          house,
+          limit: 5,
+          ...(memberId ? { memberId } : {}),
+        });
+        expect(output(result).page).toEqual({ returned: 3, hasMore: false });
+        expect(result.structuredContent).toMatchObject({ totalCount: 3 });
+        expect(result.structuredContent).not.toHaveProperty('truncation');
+        expect(renderedPayload(text(result)).totalCount).toBe(3);
+        expect(requests.filter(isCountRequest)).toHaveLength(1);
+        expect(pageRequests(requests)).toHaveLength(1);
+      },
+    );
+
+    it.each([
+      ['an HTTP 500', () => new Response('', { status: 500 }), 'the count request failed'],
+      [
+        'an HTTP 429',
+        () => new Response('', { status: 429, headers: { 'Retry-After': '1' } }),
+        'the count request failed',
+      ],
+      [
+        'a network failure',
+        () => {
+          throw new TypeError('socket closed');
+        },
+        'the count request failed',
+      ],
+      ['a non-integer body', () => 2.5, 'the count request failed'],
+      // Two rows shown with more to follow cannot be the whole selection.
+      ['a disagreeing count', () => 2, 'the count disagreed with the rows this page read'],
+    ])(
+      'answers a count failing with %s exactly as without one, plus the notice',
+      async (_name, count, why) => {
+        const counted = await firstPage(() => 9);
+        const failed = await firstPage(count);
+        // Both surfaces agree on each reply; the pair differs only in what the count adds.
+        output(counted.result);
+        output(failed.result);
+        expect(counted.result.structuredContent).toMatchObject({
+          totalCount: 9,
+          truncation: { shown: 2, cap: 24 },
+        });
+        expect(failed.result.structuredContent).not.toHaveProperty('totalCount');
+        expect(withoutTotal(failed.result)).toEqual(withoutTotal(counted.result));
+        const { notice } = counted.result.structuredContent as { notice: string };
+        expect(failed.result.structuredContent).toMatchObject({
+          notice: `${notice}${totalUnavailable(why)}`,
+        });
+        const trailer = renderedPayload(text(failed.result));
+        expect(trailer).not.toHaveProperty('totalCount');
+        expect(trailer.notice).toBe(`${notice}${totalUnavailable(why)}`);
+        expect(failed.requests.filter(isCountRequest)).toHaveLength(1);
+      },
+    );
+
+    it('sends no count when no origin slot is free, and answers as without one', async () => {
+      const held = Promise.withResolvers<void>();
+      const counted = await firstPage(() => 9);
+      const requests = installDivisions((url) =>
+        url.pathname === '/data/division/7.json'
+          ? held.promise.then(() => commonsDivision(7))
+          : isCountRequest(url)
+            ? 9
+            : rows,
+      );
+      const holding = runToolContract(ukparlSearchDivisions, {
+        house: 'commons',
+        mode: 'detail',
+        divisionId: '7',
+      });
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const busy = await runToolContract(ukparlSearchDivisions, input);
+        expect(withoutTotal(busy)).toEqual(withoutTotal(counted.result));
+        expect(busy.structuredContent).toMatchObject({
+          notice: expect.stringContaining(
+            totalUnavailable('the voting source was busy, so no count request was sent'),
+          ),
+        });
+        expect(requests.filter(isCountRequest)).toEqual([]);
+      } finally {
+        held.resolve();
+        await holding;
+      }
+    });
+
+    it("gives the count's slot to another caller's request, and answers as without a count, plus the notice", async () => {
+      const page = Promise.withResolvers<void>();
+      const counted = await firstPage(() => 9);
+      const requests = installDivisions((url, signal) =>
+        url.pathname === '/data/division/7.json'
+          ? commonsDivision(7)
+          : isCountRequest(url)
+            ? stalled(signal)
+            : page.promise.then(() => rows),
+      );
+      const pending = runToolContract(ukparlSearchDivisions, input);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        // The page and its count hold both slots; another caller's detail read would wait for one.
+        const other = runToolContract(ukparlSearchDivisions, {
+          house: 'commons',
+          mode: 'detail',
+          divisionId: '7',
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(requests.map((url) => url.pathname).sort()).toEqual([
+          '/data/division/7.json',
+          '/data/divisions.json/search',
+          '/data/divisions.json/searchTotalResults',
+        ]);
+        expect((await other).isError).not.toBe(true);
+      } finally {
+        page.resolve();
+      }
+      const yielded = await pending;
+      output(yielded);
+      expect(yielded.structuredContent).not.toHaveProperty('totalCount');
+      expect(withoutTotal(yielded)).toEqual(withoutTotal(counted.result));
+      const { notice } = counted.result.structuredContent as { notice: string };
+      const why = totalUnavailable('the count gave way to other requests on the voting source');
+      expect(yielded.structuredContent).toMatchObject({ notice: `${notice}${why}` });
+      expect(renderedPayload(text(yielded)).notice).toBe(`${notice}${why}`);
+    });
+
+    it('keeps a page failure identical whatever its count does', async () => {
+      const answers = [() => 9, () => new Response('', { status: 500 })];
+      const results: unknown[] = [];
+      for (const count of answers) {
+        installDivisions((url) =>
+          isCountRequest(url) ? count() : new Response('', { status: 400 }),
+        );
+        const result = await runToolContract(ukparlSearchDivisions, input);
+        disposeParliamentHttp();
+        error(result, 'http_invalid_params');
+        results.push(result);
+      }
+      expect(results[1]).toEqual(results[0]);
+    });
+
+    it('adds no time when the count answers first, and at most 1 s after the page when it stalls', async () => {
+      vi.useFakeTimers();
+      timedVotes((url) =>
+        isCountRequest(url) ? { afterMs: 100, body: 9 } : { afterMs: 200, body: rows },
+      );
+      let startedAt = Date.now();
+      const early = runToolContract(ukparlSearchDivisions, input);
+      const earlyState = track(early);
+      await vi.advanceTimersByTimeAsync(199);
+      expect(earlyState.settledAt).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      const answered = await early;
+      expect(earlyState.settledAt! - startedAt).toBe(200);
+      expect(answered.structuredContent).toMatchObject({ totalCount: 9 });
+      disposeParliamentHttp();
+
+      const requests = timedVotes((url) =>
+        isCountRequest(url) ? { body: 0 } : { afterMs: 200, body: rows },
+      );
+      startedAt = Date.now();
+      const late = runToolContract(ukparlSearchDivisions, input);
+      const lateState = track(late);
+      await vi.advanceTimersByTimeAsync(1199);
+      expect(lateState.settledAt).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      const result = await late;
+      expect(lateState.settledAt! - startedAt).toBe(1200);
+      expect(withoutTotal(result)).toEqual(withoutTotal(answered));
+      expect(result.structuredContent).toMatchObject({
+        notice: expect.stringContaining(
+          totalUnavailable('the count did not answer within 1 second of the page'),
+        ),
+      });
+      expect(requests.find(({ url }) => isCountRequest(url))!.signal.aborted).toBe(true);
+      // The call deadline, the grace and every request timer are gone.
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('rejects as cancellation when the caller leaves while the count is pending', async () => {
+      vi.useFakeTimers();
+      timedVotes((url) => (isCountRequest(url) ? { body: 0 } : { afterMs: 200, body: rows }));
+      const controller = new AbortController();
+      const pending = runToolContract(ukparlSearchDivisions, input, {
+        context: { signal: controller.signal },
+      });
+      await vi.advanceTimersByTimeAsync(500);
+      controller.abort(new DOMException('Caller left during the count.', 'AbortError'));
+      const result = await pending;
+      expect(result.structuredContent).toMatchObject({
+        error: { code: JsonRpcErrorCode.RequestCancelled },
+      });
+      expect(text(result)).toContain('Caller left during the count.');
+      expect(result.structuredContent).not.toHaveProperty('items');
+    });
+
+    it('surfaces a stalled page as call_deadline_exceeded even when its count answered', async () => {
+      vi.useFakeTimers();
+      timedVotes((url) => (isCountRequest(url) ? { afterMs: 0, body: 9 } : { body: rows }));
+      const pending = runToolContract(ukparlSearchDivisions, input);
+      await vi.advanceTimersByTimeAsync(45_000);
+      const result = await pending;
+      error(result, 'call_deadline_exceeded');
+      expect(result.structuredContent).not.toHaveProperty('totalCount');
+    });
+
+    it('reconstructs an outlined first page identically whether or not its count succeeded', async () => {
+      const title = '<p>文 and source HTML</p>'.repeat(1600);
+      const outlined = [{ ...commonsDivision(), Title: title }];
+      const restored: unknown[] = [];
+      for (const count of [() => 1, () => new Response('', { status: 500 })]) {
+        const requests = installDivisions((url) => (isCountRequest(url) ? count() : outlined));
+        const firstResult = await runToolContract(ukparlSearchDivisions, { house: 'commons' });
+        const first = output(firstResult);
+        expect(first.delivery).toBe('outline');
+        // The outline carries the count's enrichment exactly as a full page would.
+        if (restored.length === 0)
+          expect(firstResult.structuredContent).toMatchObject({ totalCount: 1 });
+        else expect(firstResult.structuredContent).not.toHaveProperty('totalCount');
+        restored.push(withoutRetrieval(await reconstruct({ house: 'commons' }, first)));
+        // Content continuations re-read the page and never count.
+        expect(requests.filter(isCountRequest)).toHaveLength(1);
+        expect(pageRequests(requests).length).toBeGreaterThan(1);
+        disposeParliamentHttp();
+      }
+      expect(restored[1]).toEqual(restored[0]);
+      expect(restored[0]).toMatchObject({
+        items: [{ title }],
+        page: { returned: 1, hasMore: false },
+      });
+    });
   });
 });

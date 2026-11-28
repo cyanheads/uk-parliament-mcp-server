@@ -10,7 +10,7 @@ import {
   PartyTotalSchema,
   VoterSchema,
 } from '@/services/divisions/divisions-schemas.js';
-import { getDivisionsService } from '@/services/divisions/divisions-service.js';
+import { type DivisionTotal, getDivisionsService } from '@/services/divisions/divisions-service.js';
 import {
   DeliveryShape,
   deliverPayload,
@@ -31,6 +31,14 @@ import {
 } from '@/services/parliament-http/parliament-models.js';
 
 const ModeSchema = z.enum(['search', 'detail', 'voters', 'party_totals']);
+/** Why a first search page carries no totalCount, as its notice says it. */
+const TOTAL_UNAVAILABLE = {
+  busy: 'the voting source was busy, so no count request was sent',
+  failed: 'the count request failed',
+  late: 'the count did not answer within 1 second of the page',
+  yielded: 'the count gave way to other requests on the voting source',
+  disagreed: 'the count disagreed with the rows this page read',
+} as const satisfies Record<Extract<DivisionTotal, { status: 'unavailable' }>['reason'], string>;
 const SelectionSchema = z.object({
   house: HouseSchema.describe('Selected House and division ID namespace.'),
   mode: ModeSchema.describe('Selected division operation.'),
@@ -63,7 +71,7 @@ const SelectionSchema = z.object({
 /** Search division summaries or select complete metadata, voter rows and party totals. */
 export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
   description:
-    'Search official Commons or Lords division summaries, or use detail, voters or party_totals with a divisionId from the same House. Search supports title/number text, member and inclusive division dates; member searches include memberVote with the recorded House-native lobby and teller flag. Detail preserves complete metadata and teller identities, with roster selectors for voters mode. Voters can filter exact source party labels and House-compatible lobbies. not_recorded means only the source list, never abstention. Party totals count listed non-tellers and tellers separately from official headline counts. Follow collection cursors with unchanged filters; reconstruct oversized content using contentCursor.',
+    'Search official Commons or Lords division summaries, or use detail, voters or party_totals with a divisionId from the same House. Search supports title/number text, member and inclusive division dates; member searches include memberVote with the recorded House-native lobby and teller flag. A first search page adds totalCount from the official House count when available. Detail preserves complete metadata and teller identities, with roster selectors for voters mode. Voters can filter exact source party labels and House-compatible lobbies. not_recorded means only the source list, never abstention. Party totals count listed non-tellers and tellers separately from official headline counts. Follow collection cursors with unchanged filters; reconstruct oversized content using contentCursor.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: SelectionSchema.extend({
     mode: z
@@ -146,7 +154,9 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
       .number()
       .int()
       .optional()
-      .describe('Known selected collection total; search arrays do not supply a total.'),
+      .describe(
+        "Total matching rows: the voters roster size, or a first search page's official count; absent when that count is unavailable, with a notice saying why.",
+      ),
     truncation: z
       .object({
         shown: z.number().int().describe('Whole items emitted.'),
@@ -172,7 +182,7 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
       reason: 'http_invalid_params',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'The official API returned HTTP 400 for this request.',
+      when: 'The official API returned HTTP 400 or 422 for this request.',
       recovery:
         'Check the selected identifiers and filters, then repeat ukparl_search_divisions with valid arguments.',
       retryable: false,
@@ -241,7 +251,8 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
       reason: 'invalid_cursor',
       code: JsonRpcErrorCode.InvalidParams,
       when: 'A cursor is malformed or belongs to another selection.',
-      recovery: 'Repeat the same tool and filters without cursor or contentCursor to start again.',
+      recovery:
+        'Repeat ukparl_search_divisions with the same filters and no cursor or contentCursor to start again.',
       thrownBy: 'service',
     },
     {
@@ -273,6 +284,57 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
       when: 'The official API returned an HTTP 5xx server error.',
       recovery:
         'Repeat ukparl_search_divisions with a shorter startDate to endDate window, a memberId or a more specific query; retry later if it still fails.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'http_route_missing',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The official API returned HTTP 404 for a list, reference or section route.',
+      recovery:
+        'Repeat ukparl_search_divisions later with the same selection; report the missing official API route if HTTP 404 persists.',
+      retryable: false,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'http_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      when: 'The official API returned HTTP 408 or 425.',
+      recovery: 'Wait briefly, then repeat ukparl_search_divisions with the same selection.',
+      retryable: true,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_html',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The official API returned an HTML page instead of JSON.',
+      recovery:
+        'Repeat ukparl_search_divisions in a few minutes with the same selection; the source served a web page, not data.',
+      retryable: true,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_not_json',
+      code: JsonRpcErrorCode.SerializationError,
+      when: 'The official API returned a body that is not JSON.',
+      recovery:
+        'Repeat ukparl_search_divisions later with the same selection; report the source if its body stays unreadable.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_contract_mismatch',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'Official API data failed its expected shape or contradicted its own totals.',
+      recovery:
+        'Repeat ukparl_search_divisions with the same filters and no cursor or contentCursor; report the source change if the mismatch persists.',
+      retryable: false,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'network_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The network connection to the official API failed.',
+      recovery: 'Repeat ukparl_search_divisions after a short wait with the same selection.',
+      retryable: true,
       thrownBy: 'service',
     },
   ],
@@ -324,12 +386,17 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
     const limit = Math.min(requested, cap);
     const { contentCursor, ...selection } = input;
     using call = getParliamentHttp().beginCall(ctx);
-    const result = await getDivisionsService().execute({ ...selection, limit }, call);
+    // A content continuation re-reads its page for the same payload; the total rides only the first reply.
+    const result = await getDivisionsService().execute({ ...selection, limit }, call, {
+      countTotal: contentCursor === undefined,
+    });
+    const { total } = result;
+    const counted = total?.status === 'counted' ? total.total : undefined;
     return deliverPayload(result.payload, {
       selection: { ...selection, limit },
       tool: 'ukparl_search_divisions',
       contentCursor,
-      collection: { count: result.count, repage: result.repage },
+      collection: result.collection,
       retained: (selected) => ({
         ...(selected.source ? { source: selected.source } : {}),
         identity: {
@@ -342,21 +409,25 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
         },
         ...(selected.page ? { page: selected.page } : {}),
       }),
-      enrichmentFor: (selected) => ({
-        applied: {
-          selectionPath: '/selection' as const,
-          house: input.house,
-          mode: input.mode,
-          source: input.house === 'commons' ? ('commons_votes' as const) : ('lords_votes' as const),
-          limit,
-          ...(selected.page ? { returned: selected.page.returned } : {}),
-          dateSemantics: 'Inclusive source division dates; no implicit date window.',
-        },
-        notice: `${LICENCE_NOTICE} Search results are summaries; use detail or voters with the returned House and divisionId.${input.house === 'commons' ? ' not_recorded is a source list, not abstention.' : ' Lords teller-recorded counts are vote totals, separate from teller identities.'}${requested > limit ? ` Requested limit ${requested} is capped at ${limit}.` : ''}${selected.page?.returned === 0 ? ' No matching rows. Broaden search filters or remove party/lobby filters.' : ''}`,
-        ...(requested > limit ? { requestedLimit: requested } : {}),
-        ...(selected.page?.total !== undefined ? { totalCount: selected.page.total } : {}),
-        ...(selected.page?.hasMore ? { truncation: { shown: selected.page.returned, cap } } : {}),
-      }),
+      enrichmentFor: (selected) => {
+        const totalCount = selected.page?.total ?? counted;
+        return {
+          applied: {
+            selectionPath: '/selection' as const,
+            house: input.house,
+            mode: input.mode,
+            source:
+              input.house === 'commons' ? ('commons_votes' as const) : ('lords_votes' as const),
+            limit,
+            ...(selected.page ? { returned: selected.page.returned } : {}),
+            dateSemantics: 'Inclusive source division dates; no implicit date window.',
+          },
+          notice: `${LICENCE_NOTICE} Search results are summaries; use detail or voters with the returned House and divisionId.${input.house === 'commons' ? ' not_recorded is a source list, not abstention.' : ' Lords teller-recorded counts are vote totals, separate from teller identities.'}${requested > limit ? ` Requested limit ${requested} is capped at ${limit}.` : ''}${selected.page?.returned === 0 ? ' No matching rows. Broaden search filters or remove party/lobby filters.' : ''}${total?.status === 'unavailable' ? ` Search total unavailable: ${TOTAL_UNAVAILABLE[total.reason]}. Repeat this first-page search for totalCount, or follow page.nextCursor while page.hasMore is true.` : ''}`,
+          ...(requested > limit ? { requestedLimit: requested } : {}),
+          ...(totalCount !== undefined ? { totalCount } : {}),
+          ...(selected.page?.hasMore ? { truncation: { shown: selected.page.returned, cap } } : {}),
+        };
+      },
       applyEnrichment: (values) => ctx.enrich(values),
     });
   },

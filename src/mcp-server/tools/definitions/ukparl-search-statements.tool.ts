@@ -3,10 +3,11 @@
  * @module mcp-server/tools/definitions/ukparl-search-statements.tool
  */
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { canonicalAnsweringBodyIds } from '@/services/parliament-http/answering-body-filter.js';
 import { pageFor, readCollectionCursor } from '@/services/parliament-http/parliament-cursors.js';
 import {
+  collectionOf,
   DeliveryShape,
   deliverPayload,
   enrichmentField,
@@ -155,7 +156,7 @@ export const ukparlSearchStatements = tool('ukparl_search_statements', {
       reason: 'http_invalid_params',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'The official API returned HTTP 400 for this request.',
+      when: 'The official API returned HTTP 400 or 422 for this request.',
       recovery:
         'Check the selected identifiers and filters, then repeat ukparl_search_statements with valid arguments.',
       retryable: false,
@@ -212,6 +213,57 @@ export const ukparlSearchStatements = tool('ukparl_search_statements', {
       when: 'The official API returned an HTTP 5xx server error.',
       recovery:
         'Repeat ukparl_search_statements with a narrower query, a madeFrom/madeTo window or answeringBodyIds; retry later if it still fails.',
+    },
+    {
+      reason: 'http_route_missing',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 404 for a list, reference or section route.',
+      recovery:
+        'Repeat ukparl_search_statements later with the same selection; report the missing official API route if HTTP 404 persists.',
+      retryable: false,
+    },
+    {
+      reason: 'http_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 408 or 425.',
+      recovery: 'Wait briefly, then repeat ukparl_search_statements with the same selection.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_html',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned an HTML page instead of JSON.',
+      recovery:
+        'Repeat ukparl_search_statements in a few minutes with the same selection; the source served a web page, not data.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_not_json',
+      code: JsonRpcErrorCode.SerializationError,
+      thrownBy: 'service',
+      when: 'The official API returned a body that is not JSON.',
+      recovery:
+        'Repeat ukparl_search_statements later with the same selection; report the source if its body stays unreadable.',
+    },
+    {
+      reason: 'upstream_contract_mismatch',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'Official API data failed its expected shape or contradicted its own totals.',
+      recovery:
+        'Repeat ukparl_search_statements with the same filters and no cursor or contentCursor; report the source change if the mismatch persists.',
+      retryable: false,
+    },
+    {
+      reason: 'network_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The network connection to the official API failed.',
+      recovery: 'Repeat ukparl_search_statements after a short wait with the same selection.',
+      retryable: true,
     },
     {
       reason: 'call_deadline_exceeded',
@@ -363,28 +415,29 @@ export const ukparlSearchStatements = tool('ukparl_search_statements', {
       response.data.results.length > limit ||
       (response.data.results.length === 0 && cursor.offset < response.data.totalResults)
     )
-      throw validationError(
+      throw ctx.fail(
+        'upstream_contract_mismatch',
         'Statement search page does not agree with its requested size or reported total.',
       );
     const items = response.data.results.map((row) => toStatementRecord(row.value, 'summary'));
-    const repage = (count: number) => ({
+    const collection = collectionOf(items, (shown) => ({
       mode,
       filters,
       source: response.source,
-      items: items.slice(0, count),
-      page: pageFor(cursor, count, response.data.totalResults),
+      items: shown,
+      page: pageFor(cursor, shown.length, response.data.totalResults),
       ...(items.length === 0
         ? {
             guidance:
               'No statements matched. Repeat ukparl_search_statements with broader text, fewer filters or a wider date range; an empty result does not establish that no statement was made. Call ukparl_lookup_reference with topic=answering_bodies to verify department filters.',
           }
         : {}),
-    });
-    return deliverPayload(repage(items.length), {
+    }));
+    return deliverPayload(collection.repage(items), {
       tool: 'ukparl_search_statements',
       selection,
       contentCursor: input.contentCursor,
-      collection: { count: items.length, repage },
+      collection,
       retained: (selected) => ({
         source: selected.source,
         page: selected.page,

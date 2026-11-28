@@ -3,8 +3,8 @@
  * @module services/committees/committees-service
  */
 import { z } from '@cyanheads/mcp-ts-core';
-import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import {
+  contractMismatch,
   getParliamentHttp,
   type ParliamentCall,
   type ParliamentHttpService,
@@ -92,17 +92,11 @@ const DocumentEnvelopeSchema = z.object({
 function decodeHtml(data: string): string {
   const bytes = Buffer.from(data, 'base64');
   if (bytes.toString('base64') !== data)
-    throw validationError('Committee document data is not canonical base64.', {
-      retryable: false,
-    });
+    throw contractMismatch('Committee document data is not canonical base64.');
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch (cause) {
-    throw validationError(
-      'Committee document Html is not valid UTF-8.',
-      { retryable: false },
-      { cause },
-    );
+    throw contractMismatch('Committee document Html is not valid UTF-8.', { cause });
   }
 }
 /** Fixed-route adapters; only evidence_document reads a file, the evidence Html rendition. */

@@ -1,21 +1,21 @@
 /**
- * @fileoverview Explicit written-question records and source wrappers.
+ * @fileoverview Written-question source wrappers and the public record with decimal-string IDs.
  * @module services/questions/question-models
  */
 import { z } from '@cyanheads/mcp-ts-core';
 
-const MemberSchema = z
-  .object({
-    id: z.number().int().positive().optional().describe('Members API identifier.'),
-    listAs: z.string().nullish().describe('Source sorting name.'),
-    name: z.string().nullish().describe('Member display name.'),
-    party: z.string().nullish().describe('Recorded party name.'),
-    partyColour: z.string().nullish().describe('Recorded party colour.'),
-    partyAbbreviation: z.string().nullish().describe('Recorded party abbreviation.'),
-    memberFrom: z.string().nullish().describe('Constituency or member origin.'),
-    thumbnailUrl: z.string().nullish().describe('Published member thumbnail link.'),
-  })
-  .meta({ id: 'QuestionMember' });
+/** Source expanded member reference; the public `QuestionMember` retypes its ID. */
+const MemberSchema = z.object({
+  id: z.number().int().positive().optional().describe('Members API identifier.'),
+  listAs: z.string().nullish().describe('Source sorting name.'),
+  name: z.string().nullish().describe('Member display name.'),
+  party: z.string().nullish().describe('Recorded party name.'),
+  partyColour: z.string().nullish().describe('Recorded party colour.'),
+  partyAbbreviation: z.string().nullish().describe('Recorded party abbreviation.'),
+  memberFrom: z.string().nullish().describe('Constituency or member origin.'),
+  thumbnailUrl: z.string().nullish().describe('Published member thumbnail link.'),
+});
+type SourceMember = z.infer<typeof MemberSchema>;
 const AttachmentSchema = z.object({
   url: z.string().nullish().describe('Published attachment link; not downloaded.'),
   title: z.string().nullish().describe('Attachment title.'),
@@ -101,16 +101,29 @@ export const QuestionItemSchema = z.object({
   value: QuestionSchema,
   links: z.array(QuestionLinkSchema).nullish(),
 });
+type QuestionItem = z.infer<typeof QuestionItemSchema>;
 /** Validated search response; a missing collection is not silently treated as empty. */
 export const QuestionSearchSchema = z.object({
   totalResults: z.number().int().nonnegative(),
   results: z.array(QuestionItemSchema),
 });
+const QuestionMemberSchema = MemberSchema.extend({
+  id: z.string().optional().describe('Decimal Members API identifier.'),
+}).meta({ id: 'QuestionMember' });
 /**
  * Public flattened question record; request provenance lives on the payload `source`.
+ * Identifiers are decimal strings, as every input and the statement records carry them.
  * `record` and `items[]` reference its single `$defs` entry.
  */
 export const QuestionRecordSchema = QuestionSchema.extend({
+  id: z.string().describe('Decimal Questions API record ID, equal to questionId; not the UIN.'),
+  askingMemberId: z.string().optional().describe('Asking Members API ID.'),
+  askingMember: QuestionMemberSchema.nullish().describe('Expanded asking member reference.'),
+  answeringBodyId: z.string().optional().describe('Source answering-body reference ID.'),
+  answeringMemberId: z.string().nullish().describe('Answering Members API ID.'),
+  answeringMember: QuestionMemberSchema.nullish().describe('Expanded answering member.'),
+  correctingMemberId: z.string().nullish().describe('Correcting Members API ID.'),
+  correctingMember: QuestionMemberSchema.nullish().describe('Expanded correcting member.'),
   questionId: z.string().describe('Decimal Questions API ID for detail mode.'),
   links: z
     .array(QuestionLinkSchema.describe('Source relationship link.'))
@@ -124,3 +137,53 @@ export const QuestionRecordSchema = QuestionSchema.extend({
     .optional()
     .describe('Same-tool instruction for complete question and answer retrieval.'),
 }).meta({ id: 'QuestionRecord' });
+/** Public question record. */
+export type QuestionRecord = z.infer<typeof QuestionRecordSchema>;
+
+const decimal = (id: number | null) => (id === null ? null : String(id));
+/** A member the source sent without an ID stays without one. */
+function toQuestionMember(member: SourceMember | null) {
+  if (!member) return member;
+  const { id, ...fields } = member;
+  return id === undefined ? fields : { ...fields, id: String(id) };
+}
+/**
+ * Flatten one validated source question into the public record. Present IDs become decimal
+ * strings; a null ID or member stays null and an absent one stays absent.
+ */
+export function toQuestionRecord(
+  { value, links }: QuestionItem,
+  detailLevel: QuestionRecord['detailLevel'],
+): QuestionRecord {
+  const {
+    id,
+    askingMemberId,
+    askingMember,
+    answeringBodyId,
+    answeringMemberId,
+    answeringMember,
+    correctingMemberId,
+    correctingMember,
+    ...fields
+  } = value;
+  return {
+    ...fields,
+    id: String(id),
+    ...(askingMemberId === undefined ? {} : { askingMemberId: String(askingMemberId) }),
+    ...(askingMember === undefined ? {} : { askingMember: toQuestionMember(askingMember) }),
+    ...(answeringBodyId === undefined ? {} : { answeringBodyId: String(answeringBodyId) }),
+    ...(answeringMemberId === undefined ? {} : { answeringMemberId: decimal(answeringMemberId) }),
+    ...(answeringMember === undefined
+      ? {}
+      : { answeringMember: toQuestionMember(answeringMember) }),
+    ...(correctingMemberId === undefined
+      ? {}
+      : { correctingMemberId: decimal(correctingMemberId) }),
+    ...(correctingMember === undefined
+      ? {}
+      : { correctingMember: toQuestionMember(correctingMember) }),
+    questionId: String(id),
+    links,
+    detailLevel,
+  };
+}

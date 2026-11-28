@@ -105,6 +105,32 @@ describe('ukparl_lookup_reference static guides', () => {
     expect(text(result)).toContain('HLWS419 is not a statementId');
   });
 
+  it('lists constituency and election IDs and the constituency tool modes on both surfaces', async () => {
+    const result = await runToolContract(ukparlLookupReference, { topic: 'identifiers' });
+    expect(result.isError).not.toBe(true);
+    const { identifiers } = result.structuredContent as {
+      identifiers: { namespaces: Record<string, string>[]; modes: unknown[] };
+    };
+    expect(identifiers.namespaces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          namespace: 'constituencyId',
+          discovery: expect.stringContaining('ukparl_get_constituency mode=search'),
+          distinction: expect.stringContaining('Bath 3895 since 2024'),
+        }),
+        expect.objectContaining({
+          namespace: 'electionId',
+          discovery: 'ukparl_get_constituency mode=election_results',
+        }),
+      ]),
+    );
+    expect(identifiers.modes).toContainEqual({
+      tool: 'ukparl_get_constituency',
+      selectors: ['search', 'detail', 'representations', 'election_results', 'election_result'],
+    });
+    expect(renderedPayload(text(result)).identifiers).toEqual(identifiers);
+  });
+
   it('keeps coverage uncertainty, null API minimum and official sources on both surfaces', async () => {
     const result = await runToolContract(ukparlLookupReference, {
       topic: 'coverage',
@@ -172,9 +198,19 @@ describe('ukparl_lookup_reference static guides', () => {
     });
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({
-      error: { code: JsonRpcErrorCode.InvalidParams, data: { reason: 'invalid_cursor' } },
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: {
+          reason: 'invalid_cursor',
+          recovery: {
+            hint: 'Repeat ukparl_lookup_reference with the same filters and no cursor or contentCursor to start a new page sequence.',
+          },
+        },
+      },
     });
-    expect(text(result)).toContain('same filters and no cursor or contentCursor');
+    expect(text(result)).toContain(
+      'Repeat ukparl_lookup_reference with the same filters and no cursor or contentCursor',
+    );
   });
 
   it('reports all static-topic conflicts in field order without I/O', async () => {
@@ -220,13 +256,13 @@ describe('ukparl_lookup_reference static guides', () => {
         data: {
           reason: 'source_changed',
           recovery: {
-            hint: 'Repeat the same tool with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
+            hint: 'Repeat ukparl_lookup_reference with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
           },
         },
       },
     });
     expect(text(result)).toContain(
-      'original filters and any collection cursor, but no contentCursor',
+      'Repeat ukparl_lookup_reference with its original filters and any collection cursor, but no contentCursor',
     );
     expect(text(result)).toContain('source_changed');
   });
@@ -461,6 +497,30 @@ describe('ukparl_lookup_reference live directories', () => {
         expect(text(result)).toContain(term);
     },
   );
+
+  it.each([
+    ['omits its items collection', { items: null, totalResults: 0 }],
+    ['returns an unavailable party value', { items: [{ value: null }], totalResults: 0 }],
+  ])('fails an active-party source that %s as a source contradiction', async (_name, body) => {
+    installReference(() => body);
+    const result = await runToolContract(ukparlLookupReference, {
+      topic: 'parties',
+      house: 'commons',
+    });
+    const hint = ukparlLookupReference.errors?.find(
+      (entry) => entry.reason === 'upstream_contract_mismatch',
+    )?.recovery;
+    expect(hint).toContain('ukparl_lookup_reference');
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        data: { reason: 'upstream_contract_mismatch', retryable: false, recovery: { hint } },
+      },
+    });
+    expect(text(result)).toContain(`Recovery: ${hint}`);
+    expect(text(result)).toContain('(reason upstream_contract_mismatch · not retryable)');
+  });
 
   it('keeps departments distinct from answering bodies and preserves absent/null associations', async () => {
     const requests = installReference((url) =>

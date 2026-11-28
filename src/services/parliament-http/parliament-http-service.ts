@@ -29,11 +29,19 @@ const PARLIAMENT_ORIGINS = {
 /** One budget per tool call: every queue wait, attempt, body read and backoff fits inside it. */
 const CALL_DEADLINE_MS = 45_000;
 const CALL_DEADLINE_MESSAGE = `Parliament call exceeded its ${CALL_DEADLINE_MS} ms deadline.`;
+/** How long a reply waits for a side read once the call's own request has landed. */
+const SIDE_READ_GRACE_MS = 1000;
+/** The stop reason of a side read that gave its origin slot to a waiting request. */
+const SIDE_READ_YIELDED = new DOMException(
+  'Side read gave its origin slot to a waiting request.',
+  'AbortError',
+);
 const MAX_RETRIES = 2;
 const BASE_DELAY_MS = 1000;
 const MAX_DELAY_MS = 8000;
 const JITTER = 0.25;
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+/** Reasons for the codes the framework maps a 3xx/4xx status to; 404, 422 and 5xx are settled first. */
 const HTTP_REASONS = new Map([
   [JsonRpcErrorCode.InvalidParams, 'http_invalid_params'],
   [JsonRpcErrorCode.Unauthorized, 'http_unauthorized'],
@@ -41,13 +49,47 @@ const HTTP_REASONS = new Map([
   [JsonRpcErrorCode.Conflict, 'http_conflict'],
   [JsonRpcErrorCode.RateLimited, 'http_rate_limited'],
   [JsonRpcErrorCode.InvalidRequest, 'http_invalid_request'],
+  [JsonRpcErrorCode.Timeout, 'http_timeout'],
 ]);
+const CONTRACT_MISMATCH_MESSAGE = 'Parliament JSON did not match the selected API contract.';
+/** A runtime transport code is an identifier; anything else (a message, a URL) never reaches the wire. */
+const TRANSPORT_CODE = /^[A-Za-z][A-Za-z0-9_]{1,63}$/;
 
 function callDeadlineExceeded(): McpError {
   return timeout(CALL_DEADLINE_MESSAGE, { reason: 'call_deadline_exceeded' });
 }
 function httpStatus(error: McpError): unknown {
   return error.data?.status ?? error.data?.statusCode;
+}
+/**
+ * The runtime's transport code (`ECONNRESET`, `UND_ERR_SOCKET`): Bun sets it on the rejection, Node on its
+ * cause, and `fetchWithTimeout` chains either one under its own wrapper.
+ */
+function transportCode(error: unknown): string | undefined {
+  let current = error;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth++) {
+    const code = 'code' in current ? current.code : undefined;
+    if (typeof code === 'string' && TRANSPORT_CODE.test(code)) return code;
+    current = current.cause;
+  }
+  return undefined;
+}
+/** A connection that failed before or during the body; the message names only the transport code. */
+function networkError(cause: Error): McpError {
+  const code = transportCode(cause);
+  return serviceUnavailable(
+    `Parliament network request failed${code ? ` (${code})` : ''}.`,
+    { reason: 'network_error', retryable: true },
+    { cause },
+  );
+}
+/** A source response that contradicts the request or itself; repeating it cannot help. */
+export function contractMismatch(message: string, options?: ErrorOptions): McpError {
+  return serviceUnavailable(
+    message,
+    { reason: 'upstream_contract_mismatch', retryable: false },
+    options,
+  );
 }
 
 /** Injectable clock; fake timers can own all service deadlines and queue waits. */
@@ -86,9 +128,15 @@ interface Waiter {
   resolve: () => void;
   signal: AbortSignal;
 }
+/**
+ * One origin's two request slots and up to 32 waiters. `sideReads` holds the stopper of each side read
+ * on a slot until its attempt releases that slot; dispatch stops one for each waiter the free slots
+ * leave unserved.
+ */
 interface OriginQueue {
   active: number;
   cooldownUntil: number;
+  sideReads: Set<AbortController>;
   timer?: ReturnType<typeof setTimeout>;
   waiting: Waiter[];
 }
@@ -96,6 +144,22 @@ interface OriginQueue {
 export interface ParliamentResponse<T> {
   data: T;
   source: Source;
+}
+/** How a side read ended; only the caller's cancellation is ever thrown instead. */
+export type SideReadOutcome<T> =
+  | { status: 'ok'; data: T }
+  /** No origin slot was free when it was asked for, or the origin was cooling down after a 429. */
+  | { status: 'skipped' }
+  /** Its one attempt failed: an HTTP status, a network failure, or a body that failed its schema. */
+  | { status: 'failed' }
+  /** Stopped before it answered: the grace after the call's own request, the call deadline, or shutdown. */
+  | { status: 'aborted' }
+  /** Stopped before it answered so a request waiting on its origin could take its slot. */
+  | { status: 'yielded' };
+/** A best-effort request beside a call's own; `await using` stops it on every exit path. */
+export interface SideRead<T> extends AsyncDisposable {
+  /** Wait at most 1 s more for it, then abort it. */
+  settle(): Promise<SideReadOutcome<T>>;
 }
 /** Only explicit verified query keys are accepted; arrays use repeated keys. */
 export type ParliamentQuery = Readonly<
@@ -154,11 +218,16 @@ export class ParliamentHttpService {
   private queue(api: Api): OriginQueue {
     let queue = this.queues.get(api);
     if (!queue) {
-      queue = { active: 0, waiting: [], cooldownUntil: 0 };
+      queue = { active: 0, waiting: [], cooldownUntil: 0, sideReads: new Set() };
       this.queues.set(api, queue);
     }
     return queue;
   }
+  /**
+   * Hand free slots to waiters in order, then stop one side read for each waiter still waiting; the
+   * stopped read's release dispatches again. A cooldown holds every waiter and stops nothing, since a
+   * freed slot could not be used before it ends.
+   */
   private dispatch(queue: OriginQueue): void {
     if (queue.timer !== undefined) {
       this.clock.clearTimeout(queue.timer);
@@ -183,10 +252,24 @@ export class ParliamentHttpService {
       queue.active++;
       waiter.resolve();
     }
+    /**
+     * Each waiter left takes one side read's slot; a side read already stopped (grace, deadline or an
+     * earlier dispatch) is releasing its slot and counts without another stop.
+     */
+    let unserved = queue.waiting.length;
+    for (const stop of queue.sideReads) {
+      if (unserved === 0) break;
+      stop.abort(SIDE_READ_YIELDED);
+      unserved--;
+    }
+  }
+  /** A slot a request can take at once: fewer than two in flight, nobody waiting, no cooldown. */
+  private slotFree(queue: OriginQueue): boolean {
+    return queue.active < 2 && !queue.waiting.length && queue.cooldownUntil <= this.clock.now();
   }
   private async acquire(queue: OriginQueue, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
-    if (queue.active < 2 && !queue.waiting.length && queue.cooldownUntil <= this.clock.now()) {
+    if (this.slotFree(queue)) {
       queue.active++;
       return;
     }
@@ -257,12 +340,27 @@ export class ParliamentHttpService {
         { ...error.data, reason: 'http_server_error' },
         { cause: error },
       );
-    const reason = HTTP_REASONS.get(error.code);
+    // No record was named on a list, reference or section route, so its 404 is a missing route, not
+    // NotFound; `find` resolves a single record's 404 to a miss on the status kept here.
+    if (status === 404)
+      return new McpError(
+        JsonRpcErrorCode.ServiceUnavailable,
+        error.message,
+        { ...error.data, reason: 'http_route_missing', retryable: false },
+        { cause: error },
+      );
+    // A 422 rejects the request's parameters exactly as a 400 does.
+    const code = status === 422 ? JsonRpcErrorCode.InvalidParams : error.code;
+    const reason = HTTP_REASONS.get(code);
     if (!reason) return error;
     return new McpError(
-      error.code,
+      code,
       error.message,
-      { ...error.data, reason, retryable: error.code === JsonRpcErrorCode.RateLimited },
+      {
+        ...error.data,
+        reason,
+        retryable: code === JsonRpcErrorCode.RateLimited || code === JsonRpcErrorCode.Timeout,
+      },
       { cause: error },
     );
   }
@@ -341,6 +439,101 @@ export class ParliamentHttpService {
     return url;
   }
 
+  /**
+   * One attempt on a slot the caller already holds: fetch, read, parse and validate, then release the
+   * slot. A 429 sets the origin cooldown every later request on that origin honors. A side read passes
+   * its stopper, which leaves `sideReads` with the slot.
+   */
+  private async attempt<TSchema extends z.ZodType>(
+    call: ParliamentCall,
+    api: Api,
+    url: URL,
+    schema: TSchema,
+    queue: OriginQueue,
+    signal: AbortSignal,
+    sideRead?: AbortController,
+  ): Promise<z.output<TSchema>> {
+    let responseRead = false;
+    try {
+      signal.throwIfAborted();
+      // No per-attempt cap: an attempt may use everything left of the call budget.
+      const response = await this.exchangeResponse(
+        url,
+        Math.max(0, call.deadlineAt - this.clock.now()),
+        call.context,
+        signal,
+      );
+      if (!response.ok)
+        throw this.httpFailure(
+          await httpErrorFromResponse(response, {
+            captureBody: false,
+            service: 'UK Parliament',
+          }),
+        );
+      const text = await this.readBody(response, signal);
+      responseRead = true;
+      signal.throwIfAborted();
+      if (
+        response.headers.get('content-type')?.toLowerCase().includes('text/html') ||
+        /^\s*<(?:!doctype\s+html|html[\s>])/i.test(text)
+      )
+        throw serviceUnavailable('Parliament returned an HTML error page instead of JSON.', {
+          reason: 'upstream_html',
+          retryable: true,
+        });
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch (cause) {
+        throw serializationError(
+          'Parliament response was not valid JSON.',
+          { reason: 'upstream_not_json' },
+          { cause },
+        );
+      }
+      const result = schema.safeParse(parsed);
+      if (!result.success) {
+        // Where the contract broke, never the body or a received value.
+        const [issue] = result.error.issues;
+        call.context.log.warning(CONTRACT_MISMATCH_MESSAGE, {
+          api,
+          route: url.pathname,
+          issuePath: issue?.path.map(String).join('.'),
+          issueCode: issue?.code,
+        });
+        throw contractMismatch(CONTRACT_MISMATCH_MESSAGE);
+      }
+      return result.data;
+    } catch (error) {
+      call.context.signal.throwIfAborted();
+      call.signal.throwIfAborted();
+      // The exchange's own timeout is the remaining call budget, and may fire just before the call timer.
+      if (error instanceof McpError && error.data?.errorSource === 'FetchTimeout')
+        throw callDeadlineExceeded();
+      if (error instanceof McpError && httpStatus(error) === 429) {
+        const delayMs = this.retryAfterMs(error.data?.retryAfter);
+        queue.cooldownUntil = Math.max(queue.cooldownUntil, this.clock.now() + delayMs);
+        throw new McpError(
+          error.code,
+          error.message,
+          { ...error.data, retryAfter: String(delayMs / 1000) },
+          { cause: error },
+        );
+      }
+      // fetchWithTimeout's wrapper, before the headers or mid-body; a raw TypeError from an injected exchange.
+      if (
+        (error instanceof McpError && error.data?.errorSource === 'FetchNetworkErrorWrapper') ||
+        (error instanceof TypeError && !responseRead)
+      )
+        throw networkError(error);
+      throw error;
+    } finally {
+      if (sideRead) queue.sideReads.delete(sideRead);
+      queue.active--;
+      this.dispatch(queue);
+    }
+  }
+
   /** Fetch and fully validate one JSON response; callers reuse the same call for later requests. */
   async get<TSchema extends z.ZodType>(
     call: ParliamentCall,
@@ -352,7 +545,6 @@ export class ParliamentHttpService {
   ): Promise<ParliamentResponse<z.output<TSchema>>> {
     const url = this.url(api, path, query, allowedKeys);
     const queue = this.queue(api);
-    const signal = call.exchangeSignal;
     // The latest attempt's number and start, which the retry predicate weighs against the remaining budget.
     let attempts = 0;
     let startedAt = 0;
@@ -362,70 +554,7 @@ export class ParliamentHttpService {
         await this.acquire(queue, call.signal);
         attempts++;
         startedAt = this.clock.now();
-        let responseRead = false;
-        try {
-          signal.throwIfAborted();
-          // No per-attempt cap: an attempt may use everything left of the call budget.
-          const response = await this.exchangeResponse(
-            url,
-            Math.max(0, call.deadlineAt - startedAt),
-            call.context,
-            signal,
-          );
-          if (!response.ok)
-            throw this.httpFailure(
-              await httpErrorFromResponse(response, {
-                captureBody: false,
-                service: 'UK Parliament',
-              }),
-            );
-          const text = await this.readBody(response, signal);
-          responseRead = true;
-          signal.throwIfAborted();
-          if (
-            response.headers.get('content-type')?.toLowerCase().includes('text/html') ||
-            /^\s*<(?:!doctype\s+html|html[\s>])/i.test(text)
-          )
-            throw serviceUnavailable('Parliament returned an HTML error page instead of JSON.');
-          let parsed: unknown;
-          try {
-            parsed = JSON.parse(text);
-          } catch (cause) {
-            throw serializationError('Parliament response was not valid JSON.', undefined, {
-              cause,
-            });
-          }
-          const result = schema.safeParse(parsed);
-          if (!result.success)
-            throw validationError('Parliament JSON did not match the selected API contract.', {
-              retryable: false,
-            });
-          return result.data;
-        } catch (error) {
-          call.context.signal.throwIfAborted();
-          call.signal.throwIfAborted();
-          // The exchange's own timeout is the remaining call budget, and may fire just before the call timer.
-          if (error instanceof McpError && error.data?.errorSource === 'FetchTimeout')
-            throw callDeadlineExceeded();
-          if (error instanceof McpError && httpStatus(error) === 429) {
-            const delayMs = this.retryAfterMs(error.data?.retryAfter);
-            queue.cooldownUntil = Math.max(queue.cooldownUntil, this.clock.now() + delayMs);
-            throw new McpError(
-              error.code,
-              error.message,
-              { ...error.data, retryAfter: String(delayMs / 1000) },
-              { cause: error },
-            );
-          }
-          if (error instanceof TypeError && !responseRead)
-            throw serviceUnavailable('Parliament network request failed.', undefined, {
-              cause: error,
-            });
-          throw error;
-        } finally {
-          queue.active--;
-          this.dispatch(queue);
-        }
+        return this.attempt(call, api, url, schema, queue, call.exchangeSignal);
       },
       {
         signal: call.signal,
@@ -466,15 +595,62 @@ export class ParliamentHttpService {
       return await this.get(call, api, path, schema, query, allowedKeys);
     } catch (error) {
       call.signal.throwIfAborted();
-      if (
-        error instanceof McpError &&
-        (error.code === JsonRpcErrorCode.NotFound ||
-          error.data?.status === 404 ||
-          error.data?.statusCode === 404)
-      )
-        return;
+      if (error instanceof McpError && httpStatus(error) === 404) return;
       throw error;
     }
+  }
+
+  /**
+   * A best-effort request beside the call's own: start it after that request, so the call's own request
+   * has its slot first. It runs only on an origin slot free at this moment, never queues, and makes one
+   * attempt; a 429 still sets the cooldown the origin's other requests honor. It gives its slot up to
+   * any request that would otherwise wait for one, unless a cooldown is holding that request.
+   * `settle()` waits at most 1 s more, then aborts it; the call's cancellation and deadline abort it
+   * too. Its failures settle to an outcome, and `settle()` rejects only with the caller's cancellation.
+   */
+  sideRead<TSchema extends z.ZodType>(
+    call: ParliamentCall,
+    api: Api,
+    path: string,
+    schema: TSchema,
+    query: ParliamentQuery = {},
+    allowedKeys: readonly string[] = [],
+  ): SideRead<z.output<TSchema>> {
+    const url = this.url(api, path, query, allowedKeys);
+    const queue = this.queue(api);
+    const stop = new AbortController();
+    const signal = AbortSignal.any([call.exchangeSignal, stop.signal]);
+    let outcome: Promise<SideReadOutcome<z.output<TSchema>>> = Promise.resolve({
+      status: 'skipped',
+    });
+    if (!call.signal.aborted && this.slotFree(queue)) {
+      queue.active++;
+      queue.sideReads.add(stop);
+      outcome = this.attempt(call, api, url, schema, queue, signal, stop).then(
+        (data): SideReadOutcome<z.output<TSchema>> => ({ status: 'ok', data }),
+        (): SideReadOutcome<z.output<TSchema>> => {
+          if (!signal.aborted) return { status: 'failed' };
+          // The first stop decides: a yield, or else the grace, the call deadline or shutdown.
+          return { status: signal.reason === SIDE_READ_YIELDED ? 'yielded' : 'aborted' };
+        },
+      );
+    }
+    return {
+      settle: async () => {
+        const timer = this.clock.setTimeout(() => stop.abort(), SIDE_READ_GRACE_MS);
+        try {
+          const result = await outcome;
+          call.context.signal.throwIfAborted();
+          return result;
+        } finally {
+          this.clock.clearTimeout(timer);
+        }
+      },
+      [Symbol.asyncDispose]: async () => {
+        stop.abort();
+        await outcome;
+      },
+    };
   }
 
   /** Cancel active calls and remove all queued waiters/timers during server teardown. */

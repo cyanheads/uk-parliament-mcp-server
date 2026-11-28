@@ -405,15 +405,18 @@ describe('Committee evidence documents', () => {
     ],
     ['a numeric data field', { ...documentEnvelope(''), data: 5 }],
     ['a null data field', { ...documentEnvelope(''), data: null }],
-  ])('rejects a document envelope with %s as a non-retryable validation error', async (_, body) => {
-    const requests = installCommittees((url) =>
-      url.pathname.endsWith('/Document/Html') ? body : htmlEvidence('written'),
-    );
-    using call = getParliamentHttp().beginCall(createMockContext());
-    await expect(getCommittees().evidenceDocument(call, 'written', '91')).rejects.toMatchObject({
-      code: JsonRpcErrorCode.ValidationError,
-      data: { retryable: false },
-    });
-    expect(requests).toHaveLength(2);
-  });
+  ])(
+    'rejects a document envelope with %s as a non-retryable contract mismatch',
+    async (_, body) => {
+      const requests = installCommittees((url) =>
+        url.pathname.endsWith('/Document/Html') ? body : htmlEvidence('written'),
+      );
+      using call = getParliamentHttp().beginCall(createMockContext());
+      await expect(getCommittees().evidenceDocument(call, 'written', '91')).rejects.toMatchObject({
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        data: { reason: 'upstream_contract_mismatch', retryable: false },
+      });
+      expect(requests).toHaveLength(2);
+    },
+  );
 });

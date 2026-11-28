@@ -129,7 +129,8 @@ describe('StatementsService', () => {
     installStatements(() => ({ totalResults: 0 }));
     using call = getParliamentHttp().beginCall(createMockContext());
     await expect(getStatements().search(call, {}, 0, 10)).rejects.toMatchObject({
-      code: JsonRpcErrorCode.ValidationError,
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      data: { reason: 'upstream_contract_mismatch', retryable: false },
     });
   });
   it('tolerates unmodeled source fields while validating the modeled ones', async () => {

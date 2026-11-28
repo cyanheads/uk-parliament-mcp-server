@@ -3,7 +3,7 @@
  * @module mcp-server/tools/definitions/ukparl-lookup-reference.tool
  */
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { Bills } from '@/services/bills/bills-schemas.js';
 import { getBillsService } from '@/services/bills/bills-service.js';
 import { HANSARD_COVERAGE, HansardCoverageSchema } from '@/services/hansard/hansard-schemas.js';
@@ -16,6 +16,7 @@ import {
 import { getMembers } from '@/services/members/members-service.js';
 import { pageFor, readCollectionCursor } from '@/services/parliament-http/parliament-cursors.js';
 import {
+  collectionOf,
   DeliveryShape,
   deliverPayload,
   enrichmentField,
@@ -114,6 +115,21 @@ const identifiers: z.infer<typeof IdentifiersSchema> = {
         'Members API join handle only where another source explicitly supplies memberId or mnisId.',
     },
     {
+      namespace: 'constituencyId',
+      format: 'Positive int32 decimal string.',
+      discovery:
+        'ukparl_get_constituency mode=search for current seats; for an abolished seat, value.id of a ukparl_get_member section=roles category=representations or electionsContested row',
+      distinction:
+        'Each boundary set has its own ID (Bath 3895 since 2024, 3308 before). A latestHouseMembership.membershipFromId is a constituencyId only when house is 1.',
+    },
+    {
+      namespace: 'electionId',
+      format: 'Positive int32 decimal string.',
+      discovery: 'ukparl_get_constituency mode=election_results',
+      distinction:
+        "Shared by every seat at one general election; each by-election has its own. Read one seat's result with constituencyId and electionId in mode=election_result.",
+    },
+    {
       namespace: 'divisionId',
       format: 'Positive int32 decimal string plus commons or lords House.',
       discovery: 'ukparl_search_divisions mode=search',
@@ -171,6 +187,10 @@ const identifiers: z.infer<typeof IdentifiersSchema> = {
     {
       tool: 'ukparl_get_member',
       selectors: ['profile', 'roles', 'committee_seats', 'contact', 'interests', 'voting'],
+    },
+    {
+      tool: 'ukparl_get_constituency',
+      selectors: ['search', 'detail', 'representations', 'election_results', 'election_result'],
     },
     { tool: 'ukparl_search_divisions', selectors: ['search', 'detail', 'voters', 'party_totals'] },
     { tool: 'ukparl_search_questions', selectors: ['search', 'detail'] },
@@ -339,7 +359,7 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
     {
       reason: 'http_invalid_params',
       code: JsonRpcErrorCode.InvalidParams,
-      when: 'The official reference API rejects request parameters.',
+      when: 'The official reference API returned HTTP 400 or 422 for the request parameters.',
       recovery: 'Repeat ukparl_lookup_reference with a valid topic and its supported filters.',
       thrownBy: 'service',
     },
@@ -405,11 +425,64 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
       thrownBy: 'service',
     },
     {
+      reason: 'http_route_missing',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The official reference API returned HTTP 404 for its reference route.',
+      recovery:
+        'Repeat ukparl_lookup_reference later with the same topic; report the missing official reference route if HTTP 404 persists.',
+      retryable: false,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'http_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      when: 'The official reference API returned HTTP 408 or 425.',
+      recovery:
+        'Wait briefly, then repeat ukparl_lookup_reference with the same topic and filters.',
+      retryable: true,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_html',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The official reference API returned an HTML page instead of JSON.',
+      recovery:
+        'Repeat ukparl_lookup_reference in a few minutes with the same topic; the source served a web page, not data.',
+      retryable: true,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_not_json',
+      code: JsonRpcErrorCode.SerializationError,
+      when: 'The official reference API returned a body that is not JSON.',
+      recovery:
+        'Repeat ukparl_lookup_reference later with the same topic; report the source if its body stays unreadable.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_contract_mismatch',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'Official reference data failed its expected shape or contradicted its own totals.',
+      recovery:
+        'Repeat ukparl_lookup_reference with the same topic and no cursor or contentCursor; report the source change if the mismatch persists.',
+      retryable: false,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'network_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The network connection to the official reference API failed.',
+      recovery:
+        'Repeat ukparl_lookup_reference after a short wait with the same topic and filters.',
+      retryable: true,
+      thrownBy: 'service',
+    },
+    {
       reason: 'invalid_cursor',
       code: JsonRpcErrorCode.InvalidParams,
       when: 'A content or collection cursor is malformed or bound to another selection.',
       recovery:
-        'Repeat the same tool with the same filters and no cursor or contentCursor to start a new page sequence.',
+        'Repeat ukparl_lookup_reference with the same filters and no cursor or contentCursor to start a new page sequence.',
       thrownBy: 'service',
     },
     {
@@ -417,7 +490,7 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
       code: JsonRpcErrorCode.Conflict,
       when: 'The selected normalized payload changed during content continuation.',
       recovery:
-        'Repeat the same tool with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
+        'Repeat ukparl_lookup_reference with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
       thrownBy: 'service',
     },
   ],
@@ -478,7 +551,8 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
     });
     using call = getParliamentHttp().beginCall(ctx);
     let items: z.infer<typeof ReferenceSchema>[];
-    let sources: Source[];
+    // Every live topic reads at least one source page.
+    let sources: [Source, ...Source[]];
     if (input.topic === 'bill_stages' || input.topic === 'bill_types') {
       const result = await getBillsService().references(input.topic, call);
       items = result.items;
@@ -491,10 +565,16 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
         );
       const result = await getMembers().parties(call, input.house);
       if (!result.items)
-        throw validationError('Active-party source omitted its complete items collection.');
+        throw ctx.fail(
+          'upstream_contract_mismatch',
+          'Active-party source omitted its complete items collection.',
+        );
       items = result.items.map((item) => {
         if (!item.value)
-          throw validationError('Active-party source returned an unavailable party value.');
+          throw ctx.fail(
+            'upstream_contract_mismatch',
+            'Active-party source returned an unavailable party value.',
+          );
         return {
           ...item.value,
           id: String(item.value.id),
@@ -526,24 +606,20 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
     if (filtered.length === 0)
       notice +=
         ' No matches. Repeat ukparl_lookup_reference with the same topic and no nameContains filter.';
-    const page = (count: number) => {
-      const selected = filtered.slice(cursor.offset, cursor.offset + count);
-      return {
-        topic: input.topic,
-        ...(nameContains ? { nameContains } : {}),
-        items: selected,
-        sources,
-        page: pageFor(cursor, selected.length, filtered.length),
-      };
-    };
-    const payload = page(limit);
-    const source = sources[0];
-    if (!source) throw validationError('Reference source returned no request provenance.');
-    return deliverPayload(payload, {
+    const records = filtered.slice(cursor.offset, cursor.offset + limit);
+    const collection = collectionOf(records, (shown) => ({
+      topic: input.topic,
+      ...(nameContains ? { nameContains } : {}),
+      items: shown,
+      sources,
+      page: pageFor(cursor, shown.length, filtered.length),
+    }));
+    const [source] = sources;
+    return deliverPayload(collection.repage(records), {
       tool: 'ukparl_lookup_reference',
       selection: { ...filters, limit, cursor: input.cursor },
       contentCursor: input.contentCursor,
-      collection: { count: payload.items.length, repage: page },
+      collection,
       retained: (selected) => ({
         source,
         identity: { topic: selected.topic },

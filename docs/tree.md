@@ -1,6 +1,6 @@
 # uk-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-11-16 03:01:39
+Generated on: 2026-11-28 16:33:15
 
 ```text
 uk-parliament-mcp-server/
@@ -149,6 +149,7 @@ uk-parliament-mcp-server/
 │   │       └── definitions/
 │   │           ├── ukparl-get-bill.tool.ts
 │   │           ├── ukparl-get-committee.tool.ts
+│   │           ├── ukparl-get-constituency.tool.ts
 │   │           ├── ukparl-get-member.tool.ts
 │   │           ├── ukparl-lookup-reference.tool.ts
 │   │           ├── ukparl-search-bills.tool.ts
@@ -164,6 +165,9 @@ uk-parliament-mcp-server/
 │   │   ├── committees/
 │   │   │   ├── committee-models.ts
 │   │   │   └── committees-service.ts
+│   │   ├── constituencies/
+│   │   │   ├── constituencies-service.ts
+│   │   │   └── constituency-models.ts
 │   │   ├── divisions/
 │   │   │   ├── divisions-schemas.ts
 │   │   │   └── divisions-service.ts
@@ -202,6 +206,10 @@ uk-parliament-mcp-server/
 │   │   ├── committees/
 │   │   │   ├── committees-fixtures.ts
 │   │   │   └── committees-service.test.ts
+│   │   ├── constituencies/
+│   │   │   ├── constituencies-fixtures.ts
+│   │   │   ├── constituencies-service.test.ts
+│   │   │   └── members-location-captures.json
 │   │   ├── divisions/
 │   │   │   ├── divisions-fixtures.ts
 │   │   │   └── divisions-service.test.ts
@@ -217,6 +225,7 @@ uk-parliament-mcp-server/
 │   │   │   ├── parliament-http-service.test.ts
 │   │   │   └── parliament-wire-budget.test.ts
 │   │   ├── questions/
+│   │   │   ├── question-models.test.ts
 │   │   │   ├── questions-fixtures.ts
 │   │   │   └── questions-service.test.ts
 │   │   └── statements/
@@ -229,6 +238,7 @@ uk-parliament-mcp-server/
 │       ├── rendered-payload.ts
 │       ├── ukparl-get-bill.test.ts
 │       ├── ukparl-get-committee.test.ts
+│       ├── ukparl-get-constituency.test.ts
 │       ├── ukparl-get-member.test.ts
 │       ├── ukparl-lookup-reference.test.ts
 │       ├── ukparl-search-bills.test.ts
@@ -236,7 +246,8 @@ uk-parliament-mcp-server/
 │       ├── ukparl-search-hansard.test.ts
 │       ├── ukparl-search-members.test.ts
 │       ├── ukparl-search-questions.test.ts
-│       └── ukparl-search-statements.test.ts
+│       ├── ukparl-search-statements.test.ts
+│       └── upstream-failure-contract.test.ts
 ├── .dockerignore
 ├── .env.example
 ├── .gitattributes

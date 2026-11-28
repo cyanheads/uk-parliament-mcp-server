@@ -1,0 +1,1914 @@
+{
+  "/api/Location/Constituency/Search?searchText=Bath&skip=0&take=10": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "value": {
+            "id": 3895,
+            "name": "Bath",
+            "startDate": "2024-05-31T00:00:00",
+            "endDate": null,
+            "currentRepresentation": {
+              "member": {
+                "value": {
+                  "id": 4602,
+                  "nameListAs": "Hobhouse, Wera",
+                  "nameDisplayAs": "Wera Hobhouse",
+                  "nameFullTitle": "Wera Hobhouse MP",
+                  "nameAddressAs": "Wera Hobhouse",
+                  "latestParty": {
+                    "id": 17,
+                    "name": "Liberal Democrat",
+                    "abbreviation": "LD",
+                    "backgroundColour": "fc7d0b",
+                    "foregroundColour": "FFFFFF",
+                    "isLordsMainParty": true,
+                    "isLordsSpiritualParty": false,
+                    "governmentType": null,
+                    "isIndependentParty": false
+                  },
+                  "gender": "F",
+                  "latestHouseMembership": {
+                    "membershipFrom": "Bath",
+                    "membershipFromId": 3895,
+                    "house": 1,
+                    "membershipStartDate": "2017-06-08T00:00:00",
+                    "membershipEndDate": null,
+                    "membershipEndReason": null,
+                    "membershipEndReasonNotes": null,
+                    "membershipEndReasonId": null,
+                    "membershipStatus": {
+                      "statusIsActive": true,
+                      "statusDescription": "Current Member",
+                      "statusNotes": null,
+                      "statusId": 0,
+                      "status": 0,
+                      "statusStartDate": "2024-07-04T00:00:00"
+                    }
+                  },
+                  "thumbnailUrl": "https://members-api.parliament.uk/api/Members/4602/Thumbnail"
+                },
+                "links": [
+                  {
+                    "rel": "self",
+                    "href": "/Members/4602",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "overview",
+                    "href": "/Members/4602",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "synopsis",
+                    "href": "/Members/4602/Synopsis",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "contactInformation",
+                    "href": "/Members/4602/Contact",
+                    "method": "GET"
+                  }
+                ]
+              },
+              "representation": {
+                "membershipFrom": "Bath",
+                "membershipFromId": 3895,
+                "house": 1,
+                "membershipStartDate": "2024-07-04T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": null
+              }
+            }
+          },
+          "links": [
+            {
+              "rel": "self",
+              "href": "/Constituency/3895/Bath",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "value": {
+            "id": 4457,
+            "name": "Bathgate and Linlithgow",
+            "startDate": "2024-05-31T00:00:00",
+            "endDate": null,
+            "currentRepresentation": {
+              "member": {
+                "value": {
+                  "id": 5179,
+                  "nameListAs": "Sullivan, Kirsteen",
+                  "nameDisplayAs": "Kirsteen Sullivan",
+                  "nameFullTitle": "Kirsteen Sullivan MP",
+                  "nameAddressAs": null,
+                  "latestParty": {
+                    "id": 15,
+                    "name": "Labour (Co-op)",
+                    "abbreviation": "Lab",
+                    "backgroundColour": "d50000",
+                    "foregroundColour": "ffffff",
+                    "isLordsMainParty": true,
+                    "isLordsSpiritualParty": true,
+                    "governmentType": 0,
+                    "isIndependentParty": false
+                  },
+                  "gender": "F",
+                  "latestHouseMembership": {
+                    "membershipFrom": "Bathgate and Linlithgow",
+                    "membershipFromId": 4457,
+                    "house": 1,
+                    "membershipStartDate": "2024-07-04T00:00:00",
+                    "membershipEndDate": null,
+                    "membershipEndReason": null,
+                    "membershipEndReasonNotes": null,
+                    "membershipEndReasonId": null,
+                    "membershipStatus": {
+                      "statusIsActive": true,
+                      "statusDescription": "Current Member",
+                      "statusNotes": null,
+                      "statusId": 0,
+                      "status": 0,
+                      "statusStartDate": "2024-07-04T00:00:00"
+                    }
+                  },
+                  "thumbnailUrl": "https://members-api.parliament.uk/api/Members/5179/Thumbnail"
+                },
+                "links": [
+                  {
+                    "rel": "self",
+                    "href": "/Members/5179",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "overview",
+                    "href": "/Members/5179",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "synopsis",
+                    "href": "/Members/5179/Synopsis",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "contactInformation",
+                    "href": "/Members/5179/Contact",
+                    "method": "GET"
+                  }
+                ]
+              },
+              "representation": {
+                "membershipFrom": "Bathgate and Linlithgow",
+                "membershipFromId": 4457,
+                "house": 1,
+                "membershipStartDate": "2024-07-04T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": null
+              }
+            }
+          },
+          "links": [
+            {
+              "rel": "self",
+              "href": "/Constituency/4457/Bathgate and Linlithgow",
+              "method": "GET"
+            }
+          ]
+        }
+      ],
+      "totalResults": 2,
+      "resultContext": "Result(s) were found based on constituencies in the U.K. matching \"Bath\".",
+      "skip": 0,
+      "take": 20,
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Constituency/Search?skip=0&take=20",
+          "method": "GET"
+        },
+        {
+          "rel": "page.next",
+          "href": "/Constituency/Search?skip=0&take=20",
+          "method": "GET"
+        },
+        {
+          "rel": "page.previous",
+          "href": "/Constituency/Search?skip=0&take=20",
+          "method": "GET"
+        }
+      ],
+      "resultType": "Constituency"
+    }
+  },
+  "/api/Location/Constituency/Search?skip=640&take=20": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "value": {
+            "id": 4413,
+            "name": "Worsley and Eccles",
+            "startDate": "2024-05-31T00:00:00",
+            "endDate": null,
+            "currentRepresentation": {
+              "member": {
+                "value": {
+                  "id": 5242,
+                  "nameListAs": "Wheeler, Michael",
+                  "nameDisplayAs": "Michael Wheeler",
+                  "nameFullTitle": "Michael Wheeler MP",
+                  "nameAddressAs": null,
+                  "latestParty": {
+                    "id": 15,
+                    "name": "Labour",
+                    "abbreviation": "Lab",
+                    "backgroundColour": "d50000",
+                    "foregroundColour": "ffffff",
+                    "isLordsMainParty": true,
+                    "isLordsSpiritualParty": true,
+                    "governmentType": 0,
+                    "isIndependentParty": false
+                  },
+                  "gender": "M",
+                  "latestHouseMembership": {
+                    "membershipFrom": "Worsley and Eccles",
+                    "membershipFromId": 4413,
+                    "house": 1,
+                    "membershipStartDate": "2024-07-04T00:00:00",
+                    "membershipEndDate": null,
+                    "membershipEndReason": null,
+                    "membershipEndReasonNotes": null,
+                    "membershipEndReasonId": null,
+                    "membershipStatus": {
+                      "statusIsActive": true,
+                      "statusDescription": "Current Member",
+                      "statusNotes": null,
+                      "statusId": 0,
+                      "status": 0,
+                      "statusStartDate": "2024-07-04T00:00:00"
+                    }
+                  },
+                  "thumbnailUrl": "https://members-api.parliament.uk/api/Members/5242/Thumbnail"
+                },
+                "links": [
+                  {
+                    "rel": "self",
+                    "href": "/Members/5242",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "overview",
+                    "href": "/Members/5242",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "synopsis",
+                    "href": "/Members/5242/Synopsis",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "contactInformation",
+                    "href": "/Members/5242/Contact",
+                    "method": "GET"
+                  }
+                ]
+              },
+              "representation": {
+                "membershipFrom": "Worsley and Eccles",
+                "membershipFromId": 4413,
+                "house": 1,
+                "membershipStartDate": "2024-07-04T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": null
+              }
+            }
+          },
+          "links": [
+            {
+              "rel": "self",
+              "href": "/Constituency/4413/Worsley and Eccles",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "value": {
+            "id": 4414,
+            "name": "Worthing West",
+            "startDate": "2024-05-31T00:00:00",
+            "endDate": null,
+            "currentRepresentation": {
+              "member": {
+                "value": {
+                  "id": 5307,
+                  "nameListAs": "Cooper, Dr Beccy",
+                  "nameDisplayAs": "Dr Beccy Cooper",
+                  "nameFullTitle": "Dr Beccy Cooper MP",
+                  "nameAddressAs": null,
+                  "latestParty": {
+                    "id": 15,
+                    "name": "Labour",
+                    "abbreviation": "Lab",
+                    "backgroundColour": "d50000",
+                    "foregroundColour": "ffffff",
+                    "isLordsMainParty": true,
+                    "isLordsSpiritualParty": true,
+                    "governmentType": 0,
+                    "isIndependentParty": false
+                  },
+                  "gender": "F",
+                  "latestHouseMembership": {
+                    "membershipFrom": "Worthing West",
+                    "membershipFromId": 4414,
+                    "house": 1,
+                    "membershipStartDate": "2024-07-04T00:00:00",
+                    "membershipEndDate": null,
+                    "membershipEndReason": null,
+                    "membershipEndReasonNotes": null,
+                    "membershipEndReasonId": null,
+                    "membershipStatus": {
+                      "statusIsActive": true,
+                      "statusDescription": "Current Member",
+                      "statusNotes": null,
+                      "statusId": 0,
+                      "status": 0,
+                      "statusStartDate": "2024-07-04T00:00:00"
+                    }
+                  },
+                  "thumbnailUrl": "https://members-api.parliament.uk/api/Members/5307/Thumbnail"
+                },
+                "links": [
+                  {
+                    "rel": "self",
+                    "href": "/Members/5307",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "overview",
+                    "href": "/Members/5307",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "synopsis",
+                    "href": "/Members/5307/Synopsis",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "contactInformation",
+                    "href": "/Members/5307/Contact",
+                    "method": "GET"
+                  }
+                ]
+              },
+              "representation": {
+                "membershipFrom": "Worthing West",
+                "membershipFromId": 4414,
+                "house": 1,
+                "membershipStartDate": "2024-07-04T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": null
+              }
+            }
+          },
+          "links": [
+            {
+              "rel": "self",
+              "href": "/Constituency/4414/Worthing West",
+              "method": "GET"
+            }
+          ]
+        }
+      ],
+      "totalResults": 650,
+      "resultContext": "",
+      "skip": 640,
+      "take": 20,
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Constituency/Search?skip=640&take=20",
+          "method": "GET"
+        },
+        {
+          "rel": "page.next",
+          "href": "/Constituency/Search?skip=640&take=20",
+          "method": "GET"
+        },
+        {
+          "rel": "page.previous",
+          "href": "/Constituency/Search?skip=620&take=20",
+          "method": "GET"
+        }
+      ],
+      "resultType": "Other"
+    }
+  },
+  "/api/Location/Constituency/Search?searchText=Wansdyke&skip=0&take=10": {
+    "status": 200,
+    "body": {
+      "items": [],
+      "totalResults": 0,
+      "resultContext": "",
+      "skip": 0,
+      "take": 20,
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Constituency/Search?skip=0&take=20",
+          "method": "GET"
+        },
+        {
+          "rel": "page.next",
+          "href": "/Constituency/Search?skip=0&take=20",
+          "method": "GET"
+        },
+        {
+          "rel": "page.previous",
+          "href": "/Constituency/Search?skip=0&take=20",
+          "method": "GET"
+        }
+      ],
+      "resultType": "None"
+    }
+  },
+  "/api/Location/Constituency/Search?searchText=BA1+1AA&skip=0&take=10": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "value": {
+            "id": 3895,
+            "name": "Bath",
+            "startDate": "2024-05-31T00:00:00",
+            "endDate": null,
+            "currentRepresentation": {
+              "member": {
+                "value": {
+                  "id": 4602,
+                  "nameListAs": "Hobhouse, Wera",
+                  "nameDisplayAs": "Wera Hobhouse",
+                  "nameFullTitle": "Wera Hobhouse MP",
+                  "nameAddressAs": "Wera Hobhouse",
+                  "latestParty": {
+                    "id": 17,
+                    "name": "Liberal Democrat",
+                    "abbreviation": "LD",
+                    "backgroundColour": "fc7d0b",
+                    "foregroundColour": "FFFFFF",
+                    "isLordsMainParty": true,
+                    "isLordsSpiritualParty": false,
+                    "governmentType": null,
+                    "isIndependentParty": false
+                  },
+                  "gender": "F",
+                  "latestHouseMembership": {
+                    "membershipFrom": "Bath",
+                    "membershipFromId": 3895,
+                    "house": 1,
+                    "membershipStartDate": "2017-06-08T00:00:00",
+                    "membershipEndDate": null,
+                    "membershipEndReason": null,
+                    "membershipEndReasonNotes": null,
+                    "membershipEndReasonId": null,
+                    "membershipStatus": {
+                      "statusIsActive": true,
+                      "statusDescription": "Current Member",
+                      "statusNotes": null,
+                      "statusId": 0,
+                      "status": 0,
+                      "statusStartDate": "2024-07-04T00:00:00"
+                    }
+                  },
+                  "thumbnailUrl": "https://members-api.parliament.uk/api/Members/4602/Thumbnail"
+                },
+                "links": [
+                  {
+                    "rel": "self",
+                    "href": "/Members/4602",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "overview",
+                    "href": "/Members/4602",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "synopsis",
+                    "href": "/Members/4602/Synopsis",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "contactInformation",
+                    "href": "/Members/4602/Contact",
+                    "method": "GET"
+                  }
+                ]
+              },
+              "representation": {
+                "membershipFrom": "Bath",
+                "membershipFromId": 3895,
+                "house": 1,
+                "membershipStartDate": "2024-07-04T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": null
+              }
+            }
+          },
+          "links": [
+            {
+              "rel": "self",
+              "href": "/Constituency/3895/Bath",
+              "method": "GET"
+            }
+          ]
+        }
+      ],
+      "totalResults": 1,
+      "resultContext": "Result(s) were found based on the postcode BA1 1AA.",
+      "skip": 0,
+      "take": 10,
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Constituency/Search?skip=0&take=10",
+          "method": "GET"
+        },
+        {
+          "rel": "page.next",
+          "href": "/Constituency/Search?skip=0&take=10",
+          "method": "GET"
+        },
+        {
+          "rel": "page.previous",
+          "href": "/Constituency/Search?skip=0&take=10",
+          "method": "GET"
+        }
+      ],
+      "resultType": "FullPostcode"
+    }
+  },
+  "/api/Location/Constituency/Search?searchText=BA1&skip=0&take=10": {
+    "status": 200,
+    "body": {
+      "items": [
+        {
+          "value": {
+            "id": 3895,
+            "name": "Bath",
+            "startDate": "2024-05-31T00:00:00",
+            "endDate": null,
+            "currentRepresentation": {
+              "member": {
+                "value": {
+                  "id": 4602,
+                  "nameListAs": "Hobhouse, Wera",
+                  "nameDisplayAs": "Wera Hobhouse",
+                  "nameFullTitle": "Wera Hobhouse MP",
+                  "nameAddressAs": "Wera Hobhouse",
+                  "latestParty": {
+                    "id": 17,
+                    "name": "Liberal Democrat",
+                    "abbreviation": "LD",
+                    "backgroundColour": "fc7d0b",
+                    "foregroundColour": "FFFFFF",
+                    "isLordsMainParty": true,
+                    "isLordsSpiritualParty": false,
+                    "governmentType": null,
+                    "isIndependentParty": false
+                  },
+                  "gender": "F",
+                  "latestHouseMembership": {
+                    "membershipFrom": "Bath",
+                    "membershipFromId": 3895,
+                    "house": 1,
+                    "membershipStartDate": "2017-06-08T00:00:00",
+                    "membershipEndDate": null,
+                    "membershipEndReason": null,
+                    "membershipEndReasonNotes": null,
+                    "membershipEndReasonId": null,
+                    "membershipStatus": {
+                      "statusIsActive": true,
+                      "statusDescription": "Current Member",
+                      "statusNotes": null,
+                      "statusId": 0,
+                      "status": 0,
+                      "statusStartDate": "2024-07-04T00:00:00"
+                    }
+                  },
+                  "thumbnailUrl": "https://members-api.parliament.uk/api/Members/4602/Thumbnail"
+                },
+                "links": [
+                  {
+                    "rel": "self",
+                    "href": "/Members/4602",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "overview",
+                    "href": "/Members/4602",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "synopsis",
+                    "href": "/Members/4602/Synopsis",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "contactInformation",
+                    "href": "/Members/4602/Contact",
+                    "method": "GET"
+                  }
+                ]
+              },
+              "representation": {
+                "membershipFrom": "Bath",
+                "membershipFromId": 3895,
+                "house": 1,
+                "membershipStartDate": "2024-07-04T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": null
+              }
+            }
+          },
+          "links": [
+            {
+              "rel": "self",
+              "href": "/Constituency/3895/Bath",
+              "method": "GET"
+            }
+          ]
+        },
+        {
+          "value": {
+            "id": 4032,
+            "name": "East Wiltshire",
+            "startDate": "2024-05-31T00:00:00",
+            "endDate": null,
+            "currentRepresentation": {
+              "member": {
+                "value": {
+                  "id": 4858,
+                  "nameListAs": "Kruger, Danny",
+                  "nameDisplayAs": "Danny Kruger",
+                  "nameFullTitle": "Danny Kruger MP",
+                  "nameAddressAs": null,
+                  "latestParty": {
+                    "id": 1036,
+                    "name": "Reform UK",
+                    "abbreviation": "RUK",
+                    "backgroundColour": "12b6cf",
+                    "foregroundColour": "ffffff",
+                    "isLordsMainParty": false,
+                    "isLordsSpiritualParty": false,
+                    "governmentType": null,
+                    "isIndependentParty": false
+                  },
+                  "gender": "M",
+                  "latestHouseMembership": {
+                    "membershipFrom": "East Wiltshire",
+                    "membershipFromId": 4032,
+                    "house": 1,
+                    "membershipStartDate": "2019-12-12T00:00:00",
+                    "membershipEndDate": null,
+                    "membershipEndReason": null,
+                    "membershipEndReasonNotes": null,
+                    "membershipEndReasonId": null,
+                    "membershipStatus": {
+                      "statusIsActive": true,
+                      "statusDescription": "Current Member",
+                      "statusNotes": null,
+                      "statusId": 0,
+                      "status": 0,
+                      "statusStartDate": "2024-07-04T00:00:00"
+                    }
+                  },
+                  "thumbnailUrl": "https://members-api.parliament.uk/api/Members/4858/Thumbnail"
+                },
+                "links": [
+                  {
+                    "rel": "self",
+                    "href": "/Members/4858",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "overview",
+                    "href": "/Members/4858",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "synopsis",
+                    "href": "/Members/4858/Synopsis",
+                    "method": "GET"
+                  },
+                  {
+                    "rel": "contactInformation",
+                    "href": "/Members/4858/Contact",
+                    "method": "GET"
+                  }
+                ]
+              },
+              "representation": {
+                "membershipFrom": "East Wiltshire",
+                "membershipFromId": 4032,
+                "house": 1,
+                "membershipStartDate": "2024-07-04T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": null
+              }
+            }
+          },
+          "links": [
+            {
+              "rel": "self",
+              "href": "/Constituency/4032/East Wiltshire",
+              "method": "GET"
+            }
+          ]
+        }
+      ],
+      "totalResults": 11,
+      "resultContext": "Result(s) were found based on the partial postcode BA1.",
+      "skip": 0,
+      "take": 10,
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Constituency/Search?skip=0&take=10",
+          "method": "GET"
+        },
+        {
+          "rel": "page.next",
+          "href": "/Constituency/Search?skip=10&take=10",
+          "method": "GET"
+        },
+        {
+          "rel": "page.previous",
+          "href": "/Constituency/Search?skip=0&take=10",
+          "method": "GET"
+        }
+      ],
+      "resultType": "PartialPostcode"
+    }
+  },
+  "/api/Location/Constituency/3895": {
+    "status": 200,
+    "body": {
+      "value": {
+        "id": 3895,
+        "name": "Bath",
+        "startDate": "2024-05-31T00:00:00",
+        "endDate": null,
+        "currentRepresentation": {
+          "member": {
+            "value": {
+              "id": 4602,
+              "nameListAs": "Hobhouse, Wera",
+              "nameDisplayAs": "Wera Hobhouse",
+              "nameFullTitle": "Wera Hobhouse MP",
+              "nameAddressAs": "Wera Hobhouse",
+              "latestParty": {
+                "id": 17,
+                "name": "Liberal Democrat",
+                "abbreviation": "LD",
+                "backgroundColour": "fc7d0b",
+                "foregroundColour": "FFFFFF",
+                "isLordsMainParty": true,
+                "isLordsSpiritualParty": false,
+                "governmentType": null,
+                "isIndependentParty": false
+              },
+              "gender": "F",
+              "latestHouseMembership": {
+                "membershipFrom": "Bath",
+                "membershipFromId": 3895,
+                "house": 1,
+                "membershipStartDate": "2017-06-08T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": {
+                  "statusIsActive": true,
+                  "statusDescription": "Current Member",
+                  "statusNotes": null,
+                  "statusId": 0,
+                  "status": 0,
+                  "statusStartDate": "2024-07-04T00:00:00"
+                }
+              },
+              "thumbnailUrl": "https://members-api.parliament.uk/api/Members/4602/Thumbnail"
+            },
+            "links": [
+              {
+                "rel": "self",
+                "href": "/Members/4602",
+                "method": "GET"
+              },
+              {
+                "rel": "overview",
+                "href": "/Members/4602",
+                "method": "GET"
+              },
+              {
+                "rel": "synopsis",
+                "href": "/Members/4602/Synopsis",
+                "method": "GET"
+              },
+              {
+                "rel": "contactInformation",
+                "href": "/Members/4602/Contact",
+                "method": "GET"
+              }
+            ]
+          },
+          "representation": {
+            "membershipFrom": "Bath",
+            "membershipFromId": 3895,
+            "house": 1,
+            "membershipStartDate": "2024-07-04T00:00:00",
+            "membershipEndDate": null,
+            "membershipEndReason": null,
+            "membershipEndReasonNotes": null,
+            "membershipEndReasonId": null,
+            "membershipStatus": null
+          }
+        }
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Constituency/3895/Bath",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/3308": {
+    "status": 200,
+    "body": {
+      "value": {
+        "id": 3308,
+        "name": "Bath",
+        "startDate": "2010-04-13T00:00:00",
+        "endDate": "2024-05-30T00:00:00",
+        "currentRepresentation": null
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Constituency/3308/Bath",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/4270": {
+    "status": 200,
+    "body": {
+      "value": {
+        "id": 4270,
+        "name": "Runcorn and Helsby",
+        "startDate": "2024-05-31T00:00:00",
+        "endDate": null,
+        "currentRepresentation": {
+          "member": {
+            "value": {
+              "id": 5403,
+              "nameListAs": "Pochin, Sarah",
+              "nameDisplayAs": "Sarah Pochin",
+              "nameFullTitle": "Sarah Pochin MP",
+              "nameAddressAs": null,
+              "latestParty": {
+                "id": 1036,
+                "name": "Reform UK",
+                "abbreviation": "RUK",
+                "backgroundColour": "12b6cf",
+                "foregroundColour": "ffffff",
+                "isLordsMainParty": false,
+                "isLordsSpiritualParty": false,
+                "governmentType": null,
+                "isIndependentParty": false
+              },
+              "gender": "F",
+              "latestHouseMembership": {
+                "membershipFrom": "Runcorn and Helsby",
+                "membershipFromId": 4270,
+                "house": 1,
+                "membershipStartDate": "2025-05-01T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": {
+                  "statusIsActive": true,
+                  "statusDescription": "Current Member",
+                  "statusNotes": null,
+                  "statusId": 0,
+                  "status": 0,
+                  "statusStartDate": "2025-05-01T00:00:00"
+                }
+              },
+              "thumbnailUrl": "https://members-api.parliament.uk/api/Members/5403/Thumbnail"
+            },
+            "links": [
+              {
+                "rel": "self",
+                "href": "/Members/5403",
+                "method": "GET"
+              },
+              {
+                "rel": "overview",
+                "href": "/Members/5403",
+                "method": "GET"
+              },
+              {
+                "rel": "synopsis",
+                "href": "/Members/5403/Synopsis",
+                "method": "GET"
+              },
+              {
+                "rel": "contactInformation",
+                "href": "/Members/5403/Contact",
+                "method": "GET"
+              }
+            ]
+          },
+          "representation": {
+            "membershipFrom": "Runcorn and Helsby",
+            "membershipFromId": 4270,
+            "house": 1,
+            "membershipStartDate": "2025-05-01T00:00:00",
+            "membershipEndDate": null,
+            "membershipEndReason": null,
+            "membershipEndReasonNotes": null,
+            "membershipEndReasonId": null,
+            "membershipStatus": null
+          }
+        }
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Constituency/4270/Runcorn and Helsby",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/159": {
+    "status": 200,
+    "body": {
+      "value": {
+        "id": 159,
+        "name": "Bath",
+        "startDate": "1997-04-09T00:00:00",
+        "endDate": "2010-04-12T00:00:00",
+        "currentRepresentation": null
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Constituency/159/Bath",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/1": {
+    "status": 200,
+    "body": {
+      "value": {
+        "id": 1,
+        "name": "Aberavon",
+        "startDate": "1918-11-26T00:00:00",
+        "endDate": "1950-02-03T00:00:00",
+        "currentRepresentation": null
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Constituency/1/Aberavon",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/1999999999": {
+    "status": 404,
+    "body": "The resource 1999999999 was not found"
+  },
+  "/api/Location/Constituency/3308/Representations": {
+    "status": 200,
+    "body": {
+      "value": [
+        {
+          "member": {
+            "value": {
+              "id": 4602,
+              "nameListAs": "Hobhouse, Wera",
+              "nameDisplayAs": "Wera Hobhouse",
+              "nameFullTitle": "Wera Hobhouse MP",
+              "nameAddressAs": "Wera Hobhouse",
+              "latestParty": {
+                "id": 17,
+                "name": "Liberal Democrat",
+                "abbreviation": "LD",
+                "backgroundColour": "fc7d0b",
+                "foregroundColour": "FFFFFF",
+                "isLordsMainParty": true,
+                "isLordsSpiritualParty": false,
+                "governmentType": null,
+                "isIndependentParty": false
+              },
+              "gender": "F",
+              "latestHouseMembership": {
+                "membershipFrom": "Bath",
+                "membershipFromId": 3895,
+                "house": 1,
+                "membershipStartDate": "2017-06-08T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": {
+                  "statusIsActive": true,
+                  "statusDescription": "Current Member",
+                  "statusNotes": null,
+                  "statusId": 0,
+                  "status": 0,
+                  "statusStartDate": "2024-07-04T00:00:00"
+                }
+              },
+              "thumbnailUrl": "https://members-api.parliament.uk/api/Members/4602/Thumbnail"
+            },
+            "links": [
+              {
+                "rel": "self",
+                "href": "/Members/4602",
+                "method": "GET"
+              },
+              {
+                "rel": "overview",
+                "href": "/Members/4602",
+                "method": "GET"
+              },
+              {
+                "rel": "synopsis",
+                "href": "/Members/4602/Synopsis",
+                "method": "GET"
+              },
+              {
+                "rel": "contactInformation",
+                "href": "/Members/4602/Contact",
+                "method": "GET"
+              }
+            ]
+          },
+          "representation": {
+            "membershipFrom": null,
+            "membershipFromId": 3308,
+            "house": 1,
+            "membershipStartDate": "2017-06-08T00:00:00",
+            "membershipEndDate": "2024-05-30T00:00:00",
+            "membershipEndReason": null,
+            "membershipEndReasonNotes": null,
+            "membershipEndReasonId": 7,
+            "membershipStatus": null
+          }
+        },
+        {
+          "member": {
+            "value": {
+              "id": 4445,
+              "nameListAs": "Howlett, Ben",
+              "nameDisplayAs": "Ben Howlett",
+              "nameFullTitle": "Ben Howlett",
+              "nameAddressAs": "Ben Howlett",
+              "latestParty": {
+                "id": 4,
+                "name": "Conservative",
+                "abbreviation": "Con",
+                "backgroundColour": "0063ba",
+                "foregroundColour": "ffffff",
+                "isLordsMainParty": true,
+                "isLordsSpiritualParty": false,
+                "governmentType": 3,
+                "isIndependentParty": false
+              },
+              "gender": "M",
+              "latestHouseMembership": {
+                "membershipFrom": "Bath",
+                "membershipFromId": 3308,
+                "house": 1,
+                "membershipStartDate": "2015-05-07T00:00:00",
+                "membershipEndDate": "2017-05-03T00:00:00",
+                "membershipEndReason": "Dissolution",
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": 7,
+                "membershipStatus": null
+              },
+              "thumbnailUrl": "https://members-api.parliament.uk/api/Members/4445/Thumbnail"
+            },
+            "links": [
+              {
+                "rel": "self",
+                "href": "/Members/4445",
+                "method": "GET"
+              },
+              {
+                "rel": "overview",
+                "href": "/Members/4445",
+                "method": "GET"
+              },
+              {
+                "rel": "synopsis",
+                "href": "/Members/4445/Synopsis",
+                "method": "GET"
+              },
+              {
+                "rel": "contactInformation",
+                "href": "/Members/4445/Contact",
+                "method": "GET"
+              }
+            ]
+          },
+          "representation": {
+            "membershipFrom": null,
+            "membershipFromId": 3308,
+            "house": 1,
+            "membershipStartDate": "2015-05-07T00:00:00",
+            "membershipEndDate": "2017-05-03T00:00:00",
+            "membershipEndReason": null,
+            "membershipEndReasonNotes": null,
+            "membershipEndReasonId": 7,
+            "membershipStatus": null
+          }
+        },
+        {
+          "member": {
+            "value": {
+              "id": 214,
+              "nameListAs": "Foster of Bath, L.",
+              "nameDisplayAs": "Lord Foster of Bath",
+              "nameFullTitle": "The Rt Hon. the Lord Foster of Bath",
+              "nameAddressAs": null,
+              "latestParty": {
+                "id": 17,
+                "name": "Liberal Democrat",
+                "abbreviation": "LD",
+                "backgroundColour": "fc7d0b",
+                "foregroundColour": "FFFFFF",
+                "isLordsMainParty": true,
+                "isLordsSpiritualParty": false,
+                "governmentType": null,
+                "isIndependentParty": false
+              },
+              "gender": "M",
+              "latestHouseMembership": {
+                "membershipFrom": "Life peer",
+                "membershipFromId": 4,
+                "house": 2,
+                "membershipStartDate": "2015-10-07T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": {
+                  "statusIsActive": true,
+                  "statusDescription": "Current Member",
+                  "statusNotes": null,
+                  "statusId": 0,
+                  "status": 0,
+                  "statusStartDate": "2015-10-07T00:00:00"
+                }
+              },
+              "thumbnailUrl": "https://members-api.parliament.uk/api/Members/214/Thumbnail"
+            },
+            "links": [
+              {
+                "rel": "self",
+                "href": "/Members/214",
+                "method": "GET"
+              },
+              {
+                "rel": "overview",
+                "href": "/Members/214",
+                "method": "GET"
+              },
+              {
+                "rel": "synopsis",
+                "href": "/Members/214/Synopsis",
+                "method": "GET"
+              },
+              {
+                "rel": "contactInformation",
+                "href": "/Members/214/Contact",
+                "method": "GET"
+              }
+            ]
+          },
+          "representation": {
+            "membershipFrom": null,
+            "membershipFromId": 3308,
+            "house": 1,
+            "membershipStartDate": "2010-05-06T00:00:00",
+            "membershipEndDate": "2015-03-30T00:00:00",
+            "membershipEndReason": null,
+            "membershipEndReasonNotes": null,
+            "membershipEndReasonId": 7,
+            "membershipStatus": null
+          }
+        }
+      ],
+      "links": [
+        {
+          "rel": "self",
+          "href": "Constituency/3308/Representations",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/4270/Representations": {
+    "status": 200,
+    "body": {
+      "value": [
+        {
+          "member": {
+            "value": {
+              "id": 5403,
+              "nameListAs": "Pochin, Sarah",
+              "nameDisplayAs": "Sarah Pochin",
+              "nameFullTitle": "Sarah Pochin MP",
+              "nameAddressAs": null,
+              "latestParty": {
+                "id": 1036,
+                "name": "Reform UK",
+                "abbreviation": "RUK",
+                "backgroundColour": "12b6cf",
+                "foregroundColour": "ffffff",
+                "isLordsMainParty": false,
+                "isLordsSpiritualParty": false,
+                "governmentType": null,
+                "isIndependentParty": false
+              },
+              "gender": "F",
+              "latestHouseMembership": {
+                "membershipFrom": "Runcorn and Helsby",
+                "membershipFromId": 4270,
+                "house": 1,
+                "membershipStartDate": "2025-05-01T00:00:00",
+                "membershipEndDate": null,
+                "membershipEndReason": null,
+                "membershipEndReasonNotes": null,
+                "membershipEndReasonId": null,
+                "membershipStatus": {
+                  "statusIsActive": true,
+                  "statusDescription": "Current Member",
+                  "statusNotes": null,
+                  "statusId": 0,
+                  "status": 0,
+                  "statusStartDate": "2025-05-01T00:00:00"
+                }
+              },
+              "thumbnailUrl": "https://members-api.parliament.uk/api/Members/5403/Thumbnail"
+            },
+            "links": [
+              {
+                "rel": "self",
+                "href": "/Members/5403",
+                "method": "GET"
+              },
+              {
+                "rel": "overview",
+                "href": "/Members/5403",
+                "method": "GET"
+              },
+              {
+                "rel": "synopsis",
+                "href": "/Members/5403/Synopsis",
+                "method": "GET"
+              },
+              {
+                "rel": "contactInformation",
+                "href": "/Members/5403/Contact",
+                "method": "GET"
+              }
+            ]
+          },
+          "representation": {
+            "membershipFrom": null,
+            "membershipFromId": 4270,
+            "house": 1,
+            "membershipStartDate": "2025-05-01T00:00:00",
+            "membershipEndDate": null,
+            "membershipEndReason": null,
+            "membershipEndReasonNotes": null,
+            "membershipEndReasonId": null,
+            "membershipStatus": null
+          }
+        },
+        {
+          "member": {
+            "value": {
+              "id": 4667,
+              "nameListAs": "Amesbury, Mike",
+              "nameDisplayAs": "Mike Amesbury",
+              "nameFullTitle": "Mike Amesbury",
+              "nameAddressAs": "Mike Amesbury",
+              "latestParty": {
+                "id": 8,
+                "name": "Independent",
+                "abbreviation": "Ind",
+                "backgroundColour": "909090",
+                "foregroundColour": "FFFFFF",
+                "isLordsMainParty": false,
+                "isLordsSpiritualParty": false,
+                "governmentType": null,
+                "isIndependentParty": true
+              },
+              "gender": "M",
+              "latestHouseMembership": {
+                "membershipFrom": "Runcorn and Helsby",
+                "membershipFromId": 4270,
+                "house": 1,
+                "membershipStartDate": "2017-06-08T00:00:00",
+                "membershipEndDate": "2025-03-17T00:00:00",
+                "membershipEndReason": "Resignation (Chiltern)",
+                "membershipEndReasonNotes": "https://www.gov.uk/government/news/three-hundreds-of-chiltern-michael-lee-amesbury",
+                "membershipEndReasonId": 9,
+                "membershipStatus": null
+              },
+              "thumbnailUrl": "https://members-api.parliament.uk/api/Members/4667/Thumbnail"
+            },
+            "links": [
+              {
+                "rel": "self",
+                "href": "/Members/4667",
+                "method": "GET"
+              },
+              {
+                "rel": "overview",
+                "href": "/Members/4667",
+                "method": "GET"
+              },
+              {
+                "rel": "synopsis",
+                "href": "/Members/4667/Synopsis",
+                "method": "GET"
+              },
+              {
+                "rel": "contactInformation",
+                "href": "/Members/4667/Contact",
+                "method": "GET"
+              }
+            ]
+          },
+          "representation": {
+            "membershipFrom": null,
+            "membershipFromId": 4270,
+            "house": 1,
+            "membershipStartDate": "2024-10-27T00:00:00",
+            "membershipEndDate": "2025-03-17T00:00:00",
+            "membershipEndReason": null,
+            "membershipEndReasonNotes": null,
+            "membershipEndReasonId": 9,
+            "membershipStatus": null
+          }
+        },
+        {
+          "member": {
+            "value": {
+              "id": 4667,
+              "nameListAs": "Amesbury, Mike",
+              "nameDisplayAs": "Mike Amesbury",
+              "nameFullTitle": "Mike Amesbury",
+              "nameAddressAs": "Mike Amesbury",
+              "latestParty": {
+                "id": 15,
+                "name": "Labour",
+                "abbreviation": "Lab",
+                "backgroundColour": "d50000",
+                "foregroundColour": "ffffff",
+                "isLordsMainParty": true,
+                "isLordsSpiritualParty": true,
+                "governmentType": 0,
+                "isIndependentParty": false
+              },
+              "gender": "M",
+              "latestHouseMembership": {
+                "membershipFrom": "Runcorn and Helsby",
+                "membershipFromId": 4270,
+                "house": 1,
+                "membershipStartDate": "2017-06-08T00:00:00",
+                "membershipEndDate": "2025-03-17T00:00:00",
+                "membershipEndReason": "Resignation (Chiltern)",
+                "membershipEndReasonNotes": "https://www.gov.uk/government/news/three-hundreds-of-chiltern-michael-lee-amesbury",
+                "membershipEndReasonId": 9,
+                "membershipStatus": null
+              },
+              "thumbnailUrl": "https://members-api.parliament.uk/api/Members/4667/Thumbnail"
+            },
+            "links": [
+              {
+                "rel": "self",
+                "href": "/Members/4667",
+                "method": "GET"
+              },
+              {
+                "rel": "overview",
+                "href": "/Members/4667",
+                "method": "GET"
+              },
+              {
+                "rel": "synopsis",
+                "href": "/Members/4667/Synopsis",
+                "method": "GET"
+              },
+              {
+                "rel": "contactInformation",
+                "href": "/Members/4667/Contact",
+                "method": "GET"
+              }
+            ]
+          },
+          "representation": {
+            "membershipFrom": null,
+            "membershipFromId": 4270,
+            "house": 1,
+            "membershipStartDate": "2024-07-04T00:00:00",
+            "membershipEndDate": "2024-10-27T00:00:00",
+            "membershipEndReason": null,
+            "membershipEndReasonNotes": null,
+            "membershipEndReasonId": 9,
+            "membershipStatus": null
+          }
+        }
+      ],
+      "links": [
+        {
+          "rel": "self",
+          "href": "Constituency/4270/Representations",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/1/Representations": {
+    "status": 200,
+    "body": {
+      "value": [],
+      "links": [
+        {
+          "rel": "self",
+          "href": "Constituency/1/Representations",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/1999999999/Representations": {
+    "status": 200,
+    "body": {
+      "value": [],
+      "links": [
+        {
+          "rel": "self",
+          "href": "Constituency/1999999999/Representations",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/3308/ElectionResults": {
+    "status": 200,
+    "body": {
+      "value": [
+        {
+          "result": "LD Hold",
+          "isNotional": false,
+          "electorate": 67805,
+          "turnout": 52138,
+          "majority": 12322,
+          "winningParty": {
+            "id": 17,
+            "name": "Liberal Democrat",
+            "abbreviation": "LD",
+            "backgroundColour": "fc7d0b",
+            "foregroundColour": "FFFFFF",
+            "isLordsMainParty": true,
+            "isLordsSpiritualParty": false,
+            "governmentType": null,
+            "isIndependentParty": false
+          },
+          "electionTitle": "2019 General Election",
+          "electionDate": "2019-12-12T00:00:00",
+          "electionId": 397,
+          "isGeneralElection": true,
+          "constituencyName": "Bath",
+          "candidates": []
+        },
+        {
+          "result": "LD Gain",
+          "isNotional": false,
+          "electorate": 66778,
+          "turnout": 49583,
+          "majority": 5694,
+          "winningParty": {
+            "id": 17,
+            "name": "Liberal Democrat",
+            "abbreviation": "LD",
+            "backgroundColour": "fc7d0b",
+            "foregroundColour": "FFFFFF",
+            "isLordsMainParty": true,
+            "isLordsSpiritualParty": false,
+            "governmentType": null,
+            "isIndependentParty": false
+          },
+          "electionTitle": "2017 General Election",
+          "electionDate": "2017-06-08T00:00:00",
+          "electionId": 377,
+          "isGeneralElection": true,
+          "constituencyName": "Bath",
+          "candidates": []
+        },
+        {
+          "result": "Con Gain",
+          "isNotional": false,
+          "electorate": 63084,
+          "turnout": 47167,
+          "majority": 3833,
+          "winningParty": {
+            "id": 4,
+            "name": "Conservative",
+            "abbreviation": "Con",
+            "backgroundColour": "0063ba",
+            "foregroundColour": "ffffff",
+            "isLordsMainParty": true,
+            "isLordsSpiritualParty": false,
+            "governmentType": null,
+            "isIndependentParty": false
+          },
+          "electionTitle": "2015 General Election",
+          "electionDate": "2015-05-07T00:00:00",
+          "electionId": 369,
+          "isGeneralElection": true,
+          "constituencyName": "Bath",
+          "candidates": []
+        },
+        {
+          "result": "LD Hold",
+          "isNotional": false,
+          "electorate": 66686,
+          "turnout": 47086,
+          "majority": 11883,
+          "winningParty": {
+            "id": 17,
+            "name": "Liberal Democrat",
+            "abbreviation": "LD",
+            "backgroundColour": "fc7d0b",
+            "foregroundColour": "FFFFFF",
+            "isLordsMainParty": true,
+            "isLordsSpiritualParty": false,
+            "governmentType": null,
+            "isIndependentParty": false
+          },
+          "electionTitle": "2010 General Election",
+          "electionDate": "2010-05-06T00:00:00",
+          "electionId": 19,
+          "isGeneralElection": true,
+          "constituencyName": "Bath",
+          "candidates": []
+        }
+      ],
+      "links": [
+        {
+          "rel": "self",
+          "href": "Constituency/3308/ElectionResults",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/159/ElectionResults": {
+    "status": 200,
+    "body": {
+      "value": [],
+      "links": [
+        {
+          "rel": "self",
+          "href": "Constituency/159/ElectionResults",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/1999999999/ElectionResults": {
+    "status": 200,
+    "body": {
+      "value": [],
+      "links": [
+        {
+          "rel": "self",
+          "href": "Constituency/1999999999/ElectionResults",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/3308/ElectionResult/397": {
+    "status": 200,
+    "body": {
+      "value": {
+        "result": "LD Hold",
+        "isNotional": false,
+        "electorate": 67805,
+        "turnout": 52138,
+        "majority": 12322,
+        "winningParty": {
+          "id": 17,
+          "name": "Liberal Democrat",
+          "abbreviation": "LD",
+          "backgroundColour": "fc7d0b",
+          "foregroundColour": "FFFFFF",
+          "isLordsMainParty": true,
+          "isLordsSpiritualParty": false,
+          "governmentType": null,
+          "isIndependentParty": false
+        },
+        "electionTitle": "2019 General Election",
+        "electionDate": "2019-12-12T00:00:00",
+        "electionId": 397,
+        "isGeneralElection": true,
+        "constituencyName": "Bath",
+        "candidates": [
+          {
+            "memberId": null,
+            "name": "Wera Hobhouse",
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            },
+            "resultChange": "7.2%",
+            "rankOrder": 1,
+            "votes": 28419,
+            "voteShare": 0.5450726917027887
+          },
+          {
+            "memberId": null,
+            "name": "Bill  Blockhead",
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            },
+            "resultChange": "",
+            "rankOrder": 5,
+            "votes": 341,
+            "voteShare": 0.006540335264106793
+          },
+          {
+            "memberId": null,
+            "name": "Mike  Davies",
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": null,
+              "isIndependentParty": false
+            },
+            "resultChange": "-1.9%",
+            "rankOrder": 3,
+            "votes": 6639,
+            "voteShare": 0.1273351490275806
+          },
+          {
+            "memberId": null,
+            "name": "Jimi Ogunnusi",
+            "party": {
+              "id": 1006,
+              "name": "The Brexit Party",
+              "abbreviation": "BRX",
+              "backgroundColour": null,
+              "foregroundColour": null,
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            },
+            "resultChange": "",
+            "rankOrder": 4,
+            "votes": 642,
+            "voteShare": 0.01231347577582569
+          },
+          {
+            "memberId": null,
+            "name": "Annabel  Tall ",
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            },
+            "resultChange": "-4.9%",
+            "rankOrder": 2,
+            "votes": 16097,
+            "voteShare": 0.3087383482296981
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "Constituency/3308/ElectionResult/397",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/3308/ElectionResult/Latest": {
+    "status": 200,
+    "body": {
+      "value": {
+        "result": "LD Hold",
+        "isNotional": false,
+        "electorate": 67805,
+        "turnout": 52138,
+        "majority": 12322,
+        "winningParty": {
+          "id": 17,
+          "name": "Liberal Democrat",
+          "abbreviation": "LD",
+          "backgroundColour": "fc7d0b",
+          "foregroundColour": "FFFFFF",
+          "isLordsMainParty": true,
+          "isLordsSpiritualParty": false,
+          "governmentType": null,
+          "isIndependentParty": false
+        },
+        "electionTitle": "2019 General Election",
+        "electionDate": "2019-12-12T00:00:00",
+        "electionId": 397,
+        "isGeneralElection": true,
+        "constituencyName": "Bath",
+        "candidates": [
+          {
+            "memberId": null,
+            "name": "Wera Hobhouse",
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            },
+            "resultChange": "7.2%",
+            "rankOrder": 1,
+            "votes": 28419,
+            "voteShare": 0.5450726917027887
+          },
+          {
+            "memberId": null,
+            "name": "Bill  Blockhead",
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            },
+            "resultChange": "",
+            "rankOrder": 5,
+            "votes": 341,
+            "voteShare": 0.006540335264106793
+          },
+          {
+            "memberId": null,
+            "name": "Mike  Davies",
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": null,
+              "isIndependentParty": false
+            },
+            "resultChange": "-1.9%",
+            "rankOrder": 3,
+            "votes": 6639,
+            "voteShare": 0.1273351490275806
+          },
+          {
+            "memberId": null,
+            "name": "Jimi Ogunnusi",
+            "party": {
+              "id": 1006,
+              "name": "The Brexit Party",
+              "abbreviation": "BRX",
+              "backgroundColour": null,
+              "foregroundColour": null,
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            },
+            "resultChange": "",
+            "rankOrder": 4,
+            "votes": 642,
+            "voteShare": 0.01231347577582569
+          },
+          {
+            "memberId": null,
+            "name": "Annabel  Tall ",
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            },
+            "resultChange": "-4.9%",
+            "rankOrder": 2,
+            "votes": 16097,
+            "voteShare": 0.3087383482296981
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "Constituency/3308/ElectionResult/Latest",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Constituency/3895/ElectionResult/397": {
+    "status": 404,
+    "body": "The resource 3895 was not found"
+  },
+  "/api/Location/Constituency/1999999999/ElectionResult/397": {
+    "status": 404,
+    "body": "The resource 1999999999 was not found"
+  }
+}

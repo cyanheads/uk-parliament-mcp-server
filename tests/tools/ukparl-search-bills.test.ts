@@ -247,7 +247,10 @@ describe('ukparl_search_bills', () => {
       const requests = installBills(() => page(items, 1));
       const result = await runToolContract(ukparlSearchBills, {});
       expect(result.structuredContent).toMatchObject({
-        error: { code: JsonRpcErrorCode.ValidationError },
+        error: {
+          code: JsonRpcErrorCode.ServiceUnavailable,
+          data: { reason: 'upstream_contract_mismatch', retryable: false },
+        },
       });
       expect(result.isError).toBe(true);
       expect(text(result)).toMatch(/page|pagination|total|remaining/i);
@@ -533,7 +536,9 @@ describe('ukparl_search_bills', () => {
     expect(rebound.structuredContent).toMatchObject({
       error: { data: { reason: 'invalid_cursor' } },
     });
-    expect(text(rebound)).toContain('same filters and no cursor or contentCursor');
+    expect(text(rebound)).toContain(
+      'Repeat ukparl_search_bills with the same filters and no cursor or contentCursor',
+    );
     title = 'Synthetic changed revision'.repeat(2000);
     const changed = await runToolContract(ukparlSearchBills, {
       query: 'Synthetic',
@@ -543,7 +548,7 @@ describe('ukparl_search_bills', () => {
       error: { data: { reason: 'source_changed' } },
     });
     expect(text(changed)).toContain(
-      'original filters and any collection cursor, but no contentCursor',
+      'Repeat ukparl_search_bills with its original filters and any collection cursor, but no contentCursor',
     );
   });
 

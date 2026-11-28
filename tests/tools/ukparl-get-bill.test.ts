@@ -731,7 +731,10 @@ describe('ukparl_get_bill boundaries and recovery', () => {
         ...(section === 'stages' ? {} : { billStageId: '101' }),
       });
       expect(result.structuredContent).toMatchObject({
-        error: { code: JsonRpcErrorCode.ValidationError },
+        error: {
+          code: JsonRpcErrorCode.ServiceUnavailable,
+          data: { reason: 'upstream_contract_mismatch', retryable: false },
+        },
       });
       expect(result.isError).toBe(true);
       expect(text(result)).toMatch(/page|pagination|total|remaining/i);
@@ -1070,7 +1073,10 @@ describe('ukparl_get_bill boundaries and recovery', () => {
     const result = await runToolContract(ukparlGetBill, { billId: '11' });
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({
-      error: { code: JsonRpcErrorCode.ValidationError },
+      error: {
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        data: { reason: 'upstream_contract_mismatch', retryable: false },
+      },
     });
     expect(text(result)).not.toContain('find a billId');
   });
@@ -1224,14 +1230,16 @@ describe('ukparl_get_bill oversized source content', () => {
     expect(rebound.structuredContent).toMatchObject({
       error: { data: { reason: 'invalid_cursor' } },
     });
-    expect(text(rebound)).toContain('same filters and no cursor or contentCursor');
+    expect(text(rebound)).toContain(
+      'Repeat ukparl_get_bill with the same filters and no cursor or contentCursor',
+    );
     summary = 'Changed synthetic revision'.repeat(1500);
     const changed = await runToolContract(ukparlGetBill, { ...selection, contentCursor: cursor });
     expect(changed.structuredContent).toMatchObject({
       error: { code: JsonRpcErrorCode.Conflict, data: { reason: 'source_changed' } },
     });
     expect(text(changed)).toContain(
-      'original filters and any collection cursor, but no contentCursor',
+      'Repeat ukparl_get_bill with its original filters and any collection cursor, but no contentCursor',
     );
   });
 });

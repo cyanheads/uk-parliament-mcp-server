@@ -6,12 +6,25 @@ import { createMockContext } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DivisionsService } from '@/services/divisions/divisions-service.js';
 import {
+  advanceCollectionCursor,
+  readCollectionCursor,
+} from '@/services/parliament-http/parliament-cursors.js';
+import {
   disposeParliamentHttp,
   getParliamentHttp,
 } from '@/services/parliament-http/parliament-http-service.js';
-import { commonsDivision, installDivisions, lordsDivision } from './divisions-fixtures.js';
+import {
+  commonsDivision,
+  installDivisions,
+  isCountRequest,
+  lordsDivision,
+  searchRows,
+} from './divisions-fixtures.js';
 
 afterEach(disposeParliamentHttp);
+
+/** Settle every queued microtask and the request each one starts. */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('DivisionsService', () => {
   it.each(['commons', 'lords'] as const)(
@@ -69,6 +82,212 @@ describe('DivisionsService', () => {
     expect(result.payload.items![0]).toMatchObject({ divisionId: '42', noCount: null });
     expect(result.payload.items![0]).not.toHaveProperty('memberVote');
     expect(result.payload.page).toEqual({ returned: 1, hasMore: false });
+  });
+
+  describe('first-page search totals', () => {
+    const commonsFilters = {
+      'queryParameters.searchTerm': 'Renters',
+      'queryParameters.startDate': '2025-09-01',
+      'queryParameters.endDate': '2025-09-15',
+    };
+    const lordsFilters = { SearchTerm: 'Renters', StartDate: '2025-09-01', EndDate: '2025-09-15' };
+    it.each([
+      {
+        house: 'commons',
+        memberId: undefined,
+        page: '/data/divisions.json/search',
+        count: 'https://commonsvotes-api.parliament.uk/data/divisions.json/searchTotalResults',
+        filters: commonsFilters,
+        paging: { 'queryParameters.skip': '0', 'queryParameters.take': '6' },
+      },
+      {
+        house: 'commons',
+        memberId: '4602',
+        page: '/data/divisions.json/membervoting',
+        count: 'https://commonsvotes-api.parliament.uk/data/divisions.json/searchTotalResults',
+        filters: {
+          ...commonsFilters,
+          'queryParameters.memberId': '4602',
+          'queryParameters.includeWhenMemberWasTeller': 'true',
+        },
+        paging: { 'queryParameters.skip': '0', 'queryParameters.take': '6' },
+      },
+      {
+        house: 'lords',
+        memberId: undefined,
+        page: '/data/Divisions/search',
+        count: 'https://lordsvotes-api.parliament.uk/data/Divisions/searchTotalResults',
+        filters: lordsFilters,
+        paging: { skip: '0', take: '6' },
+      },
+      {
+        house: 'lords',
+        memberId: '4956',
+        page: '/data/Divisions/membervoting',
+        count: 'https://lordsvotes-api.parliament.uk/data/Divisions/searchTotalResults',
+        filters: { ...lordsFilters, MemberId: '4956', IncludeWhenMemberWasTeller: 'true' },
+        paging: { skip: '0', take: '6' },
+      },
+    ] as const)(
+      'counts a $house page (member $memberId) on its count route with exactly the page filters',
+      async ({ house, memberId, page, count, filters, paging }) => {
+        const requests = installDivisions((url) =>
+          isCountRequest(url) ? 3 : searchRows(house, memberId, 3),
+        );
+        const http = getParliamentHttp();
+        using call = http.beginCall(createMockContext());
+        const result = await new DivisionsService(http).execute(
+          {
+            house,
+            mode: 'search',
+            query: 'Renters',
+            memberId,
+            startDate: '2025-09-01',
+            endDate: '2025-09-15',
+            limit: 5,
+          },
+          call,
+          { countTotal: true },
+        );
+        expect(requests).toHaveLength(2);
+        const pageUrl = requests.find((url) => !isCountRequest(url))!;
+        const countUrl = requests.find(isCountRequest)!;
+        expect(pageUrl.pathname).toBe(page);
+        expect(Object.fromEntries(pageUrl.searchParams)).toEqual({ ...filters, ...paging });
+        expect(`${countUrl.origin}${countUrl.pathname}`).toBe(count);
+        expect(Object.fromEntries(countUrl.searchParams)).toEqual(filters);
+        expect(result.total).toEqual({ status: 'counted', total: 3 });
+        expect(result.payload.page).toEqual({ returned: 3, hasMore: false });
+      },
+    );
+
+    it.each([
+      // A short read is the whole selection; a full read (limit + 1 rows) is a lower bound.
+      { rows: 3, limit: 5, count: 3, total: { status: 'counted', total: 3 } },
+      { rows: 3, limit: 5, count: 4, total: { status: 'unavailable', reason: 'disagreed' } },
+      { rows: 3, limit: 5, count: 2, total: { status: 'unavailable', reason: 'disagreed' } },
+      { rows: 0, limit: 5, count: 0, total: { status: 'counted', total: 0 } },
+      { rows: 0, limit: 5, count: 1, total: { status: 'unavailable', reason: 'disagreed' } },
+      { rows: 3, limit: 2, count: 3, total: { status: 'counted', total: 3 } },
+      { rows: 3, limit: 2, count: 1588, total: { status: 'counted', total: 1588 } },
+      { rows: 3, limit: 2, count: 2, total: { status: 'unavailable', reason: 'disagreed' } },
+    ])(
+      'reports a count of $count beside $rows rows read under limit $limit as $total.status',
+      async ({ rows, limit, count, total }) => {
+        installDivisions((url) => (isCountRequest(url) ? count : searchRows('lords', '7', rows)));
+        const http = getParliamentHttp();
+        using call = http.beginCall(createMockContext());
+        const result = await new DivisionsService(http).execute(
+          { house: 'lords', mode: 'search', memberId: '7', limit },
+          call,
+          { countTotal: true },
+        );
+        expect(result.total).toEqual(total);
+        expect(result.payload.page).not.toHaveProperty('total');
+      },
+    );
+
+    it.each([
+      ['an HTTP 500', () => new Response('', { status: 500 })],
+      ['a non-integer body', () => Response.json('3')],
+    ])('reports %s count as failed without changing the page', async (_name, answer) => {
+      installDivisions((url) => (isCountRequest(url) ? answer() : searchRows('commons', '1', 2)));
+      const http = getParliamentHttp();
+      using call = http.beginCall(createMockContext());
+      const result = await new DivisionsService(http).execute(
+        { house: 'commons', mode: 'search', memberId: '1', limit: 5 },
+        call,
+        { countTotal: true },
+      );
+      expect(result.total).toEqual({ status: 'unavailable', reason: 'failed' });
+      expect(result.payload.items!.map((row) => row.divisionId)).toEqual(['100', '101']);
+      expect(result.payload.page).toEqual({ returned: 2, hasMore: false });
+    });
+
+    it('lets the page take the last free origin slot before the count looks for one', async () => {
+      const held = Promise.withResolvers<void>();
+      const requests = installDivisions((url) =>
+        url.pathname === '/data/division/7.json'
+          ? held.promise.then(() => commonsDivision(7))
+          : isCountRequest(url)
+            ? 1
+            : [commonsDivision()],
+      );
+      const http = getParliamentHttp();
+      const service = new DivisionsService(http);
+      using other = http.beginCall(createMockContext());
+      const holding = service.execute(
+        { house: 'commons', mode: 'detail', divisionId: '7', limit: 20 },
+        other,
+      );
+      try {
+        await flush();
+        using call = http.beginCall(createMockContext());
+        const pending = service.execute({ house: 'commons', mode: 'search', limit: 5 }, call, {
+          countTotal: true,
+        });
+        await flush();
+        expect(requests.map((url) => url.pathname)).toEqual([
+          '/data/division/7.json',
+          '/data/divisions.json/search',
+        ]);
+        expect((await pending).total).toEqual({ status: 'unavailable', reason: 'busy' });
+      } finally {
+        held.resolve();
+        await holding;
+      }
+    });
+
+    it('sends no count without countTotal or on a collection cursor', async () => {
+      const requests = installDivisions((url) => (isCountRequest(url) ? 1 : [commonsDivision()]));
+      const http = getParliamentHttp();
+      const service = new DivisionsService(http);
+      const cursor = advanceCollectionCursor(
+        readCollectionCursor(undefined, {
+          source: 'commons_votes',
+          selector: 'search',
+          filters: { house: 'commons', mode: 'search' },
+          nativePageSize: 5,
+        }),
+        0,
+      );
+      for (const [input, options] of [
+        [{ house: 'commons', mode: 'search', limit: 5 }, {}],
+        [{ house: 'commons', mode: 'search', limit: 5, cursor }, { countTotal: true }],
+      ] as const) {
+        using call = http.beginCall(createMockContext());
+        const result = await service.execute(input, call, options);
+        expect(result.total).toBeUndefined();
+      }
+      expect(requests.map((url) => url.pathname)).toEqual([
+        '/data/divisions.json/search',
+        '/data/divisions.json/search',
+      ]);
+    });
+
+    it.each([
+      ['commons', 'detail'],
+      ['commons', 'voters'],
+      ['commons', 'party_totals'],
+      ['lords', 'detail'],
+      ['lords', 'voters'],
+      ['lords', 'party_totals'],
+    ] as const)('sends no count from %s %s', async (house, mode) => {
+      const requests = installDivisions(() =>
+        house === 'commons' ? commonsDivision() : lordsDivision(),
+      );
+      const http = getParliamentHttp();
+      using call = http.beginCall(createMockContext());
+      const result = await new DivisionsService(http).execute(
+        { house, mode, divisionId: '42', limit: 20 },
+        call,
+        { countTotal: true },
+      );
+      expect(result.total).toBeUndefined();
+      expect(requests.map((url) => url.pathname)).toEqual([
+        house === 'commons' ? '/data/division/42.json' : '/data/Divisions/42',
+      ]);
+    });
   });
   it.each(['commons', 'lords'] as const)(
     'keeps %s IDs scoped to the selected source',

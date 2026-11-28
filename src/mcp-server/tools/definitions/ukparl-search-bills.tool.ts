@@ -141,7 +141,7 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
       reason: 'http_invalid_params',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'The official API returned HTTP 400 for this request.',
+      when: 'The official API returned HTTP 400 or 422 for this request.',
       recovery:
         'Check the selected identifiers and filters, then repeat ukparl_search_bills with valid arguments.',
       retryable: false,
@@ -196,7 +196,7 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
       code: JsonRpcErrorCode.InvalidParams,
       when: 'A collection or content cursor is malformed or belongs to another selection.',
       recovery:
-        'Repeat the same tool with the same filters and no cursor or contentCursor to start a new page sequence.',
+        'Repeat ukparl_search_bills with the same filters and no cursor or contentCursor to start a new page sequence.',
       thrownBy: 'service',
     },
     {
@@ -204,7 +204,7 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
       code: JsonRpcErrorCode.Conflict,
       when: 'The selected payload changed during content retrieval.',
       recovery:
-        'Repeat the same tool with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
+        'Repeat ukparl_search_bills with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
       thrownBy: 'service',
     },
     {
@@ -238,6 +238,57 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
         'Repeat ukparl_search_bills with a sessionId, house or more specific query, or a lower limit; retry later if the narrower search also fails.',
       thrownBy: 'service',
     },
+    {
+      reason: 'http_route_missing',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The official API returned HTTP 404 for a list, reference or section route.',
+      recovery:
+        'Repeat ukparl_search_bills later with the same filters; report the missing official API route if HTTP 404 persists.',
+      retryable: false,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'http_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      when: 'The official API returned HTTP 408 or 425.',
+      recovery: 'Wait briefly, then repeat ukparl_search_bills with the same filters.',
+      retryable: true,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_html',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The official API returned an HTML page instead of JSON.',
+      recovery:
+        'Repeat ukparl_search_bills in a few minutes with the same filters; the source served a web page, not data.',
+      retryable: true,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_not_json',
+      code: JsonRpcErrorCode.SerializationError,
+      when: 'The official API returned a body that is not JSON.',
+      recovery:
+        'Repeat ukparl_search_bills later with the same filters; report the source if its body stays unreadable.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_contract_mismatch',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'Official API data failed its expected shape or contradicted its own totals.',
+      recovery:
+        'Repeat ukparl_search_bills with the same filters and no cursor or contentCursor; report the source change if the mismatch persists.',
+      retryable: false,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'network_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The network connection to the official API failed.',
+      recovery: 'Repeat ukparl_search_bills after a short wait with the same filters.',
+      retryable: true,
+      thrownBy: 'service',
+    },
   ],
   async handler(input, ctx) {
     using call = getParliamentHttp().beginCall(ctx);
@@ -262,12 +313,12 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
       { ...filters, cursor: input.cursor, limit },
       call,
     );
-    const notice = `${LICENCE_NOTICE}${input.limit > limit ? ` Requested limit ${input.limit} is capped at ${limit}.` : ''}${result.count === 0 ? ' No matches. Repeat ukparl_search_bills with a broader query or fewer named filters. Call ukparl_lookup_reference with topic=bill_stages or topic=bill_types to verify filter IDs.' : ''}`;
+    const notice = `${LICENCE_NOTICE}${input.limit > limit ? ` Requested limit ${input.limit} is capped at ${limit}.` : ''}${result.payload.items.length === 0 ? ' No matches. Repeat ukparl_search_bills with a broader query or fewer named filters. Call ukparl_lookup_reference with topic=bill_stages or topic=bill_types to verify filter IDs.' : ''}`;
     return deliverPayload(result.payload, {
       tool: 'ukparl_search_bills',
       selection: { ...filters, limit, cursor: input.cursor },
       contentCursor: input.contentCursor,
-      collection: { count: result.count, repage: result.repage },
+      collection: result.collection,
       retained: (payload) => ({
         source: payload.source,
         ...(payload.items[0] ? { identity: { billId: payload.items[0].billId } } : {}),

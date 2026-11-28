@@ -76,13 +76,57 @@ export function lordsDivision(id = 42) {
   };
 }
 
-/** Replace only ParliamentExchange; services and tool delivery remain real. */
-export function installDivisions(route: (url: URL) => unknown | Response) {
+/** `length` search rows from ID 100; with a member, each wraps its division in that member's vote. */
+export function searchRows(
+  house: 'commons' | 'lords',
+  memberId: string | undefined,
+  length: number,
+) {
+  return Array.from({ length }, (_, index) => {
+    const id = 100 + index;
+    if (!memberId) return house === 'commons' ? commonsDivision(id) : lordsDivision(id);
+    return house === 'commons'
+      ? {
+          MemberId: Number(memberId),
+          MemberVotedAye: true,
+          MemberVotedNo: false,
+          MemberWasTeller: index === 0,
+          PublishedDivision: commonsDivision(id),
+        }
+      : {
+          memberId: Number(memberId),
+          memberWasContent: true,
+          memberWasTeller: index === 0,
+          publishedDivision: lordsDivision(id),
+        };
+  });
+}
+
+/** The House count route a first search page sends beside its rows. */
+export function isCountRequest(url: URL): boolean {
+  return url.pathname.endsWith('/searchTotalResults');
+}
+
+/** An answer that never arrives; it rejects only when its request is aborted. */
+export function stalled(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    signal.throwIfAborted();
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+}
+
+/**
+ * Replace only ParliamentExchange; services and tool delivery remain real. A route may answer with a
+ * JSON value, a Response, or a promise of one (`stalled` for an upstream that never answers).
+ */
+export function installDivisions(
+  route: (url: URL, signal: AbortSignal) => unknown | Response | Promise<unknown>,
+) {
   const requests: URL[] = [];
   initParliamentHttp({
-    exchange: async (url) => {
+    exchange: async (url, _timeoutMs, _ctx, signal) => {
       requests.push(new URL(url));
-      const value = route(url);
+      const value = await route(url, signal);
       return value instanceof Response ? value : Response.json(value);
     },
   });

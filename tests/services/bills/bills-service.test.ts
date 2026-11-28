@@ -2,6 +2,7 @@
  * @fileoverview Bills source selection, paging and normalization through real HTTP validation.
  * @module tests/services/bills/bills-service.test
  */
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { disposeBillsService, getBillsService } from '@/services/bills/bills-service.js';
@@ -101,13 +102,27 @@ describe('BillsService authoritative queries', () => {
     expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Stages', '/api/v1/Stages']);
   });
 
-  it('does not turn an incomplete reference page into an unknown-ID verdict', async () => {
-    installBills(() => page([], 4));
-    using call = getParliamentHttp().beginCall(createMockContext());
-    await expect(getBillsService().references('bill_types', call)).rejects.toThrow(
-      'pagination ended',
-    );
-  });
+  it.each([
+    { position: 'first', route: () => page([], 4), requestCount: 1 },
+    {
+      position: 'second',
+      route: (url: URL) =>
+        url.searchParams.get('Skip') === '0' ? page([{ id: 9 }], 3) : page([], 3),
+      requestCount: 2,
+    },
+  ])(
+    'does not turn an incomplete $position reference page into an unknown-ID verdict',
+    async ({ route, requestCount }) => {
+      const requests = installBills(route);
+      using call = getParliamentHttp().beginCall(createMockContext());
+      await expect(getBillsService().references('bill_types', call)).rejects.toMatchObject({
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        message: 'Bills reference pagination ended before its advertised total.',
+        data: { reason: 'upstream_contract_mismatch', retryable: false },
+      });
+      expect(requests).toHaveLength(requestCount);
+    },
+  );
 
   it('advances by emitted rows and rejects changed filter bindings before search I/O', async () => {
     const requests = installBills((url) =>

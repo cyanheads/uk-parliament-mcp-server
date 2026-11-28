@@ -178,7 +178,7 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
       reason: 'http_invalid_params',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'The official API returned HTTP 400 for this request.',
+      when: 'The official API returned HTTP 400 or 422 for this request.',
       recovery:
         'Check the selected identifiers and filters, then repeat ukparl_search_hansard with valid arguments.',
       retryable: false,
@@ -233,7 +233,7 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
       code: JsonRpcErrorCode.InvalidParams,
       when: 'Collection or content cursor is invalid or bound to another selection.',
       recovery:
-        'Repeat the same tool with the same filters and no cursor or contentCursor to start a new page sequence.',
+        'Repeat ukparl_search_hansard with the same filters and no cursor or contentCursor to start a new page sequence.',
       thrownBy: 'service',
     },
     {
@@ -241,7 +241,7 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
       code: JsonRpcErrorCode.Conflict,
       when: 'Selected contribution data changed during content reconstruction.',
       recovery:
-        'Repeat the same tool with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
+        'Repeat ukparl_search_hansard with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
       thrownBy: 'service',
     },
     {
@@ -275,6 +275,57 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
         'Repeat ukparl_search_hansard with shorter date windows, a memberId or a debateSectionId, and the same remaining filters; retry later if it still fails.',
       thrownBy: 'service',
     },
+    {
+      reason: 'http_route_missing',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The official API returned HTTP 404 for a list, reference or section route.',
+      recovery:
+        'Repeat ukparl_search_hansard later with the same filters; report the missing official API route if HTTP 404 persists.',
+      retryable: false,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'http_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      when: 'The official API returned HTTP 408 or 425.',
+      recovery: 'Wait briefly, then repeat ukparl_search_hansard with the same filters.',
+      retryable: true,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_html',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The official API returned an HTML page instead of JSON.',
+      recovery:
+        'Repeat ukparl_search_hansard in a few minutes with the same filters; the source served a web page, not data.',
+      retryable: true,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_not_json',
+      code: JsonRpcErrorCode.SerializationError,
+      when: 'The official API returned a body that is not JSON.',
+      recovery:
+        'Repeat ukparl_search_hansard later with the same filters; report the source if its body stays unreadable.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_contract_mismatch',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'Official API data failed its expected shape or contradicted its own totals.',
+      recovery:
+        'Repeat ukparl_search_hansard with the same filters and no cursor or contentCursor; report the source change if the mismatch persists.',
+      retryable: false,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'network_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'The network connection to the official API failed.',
+      recovery: 'Repeat ukparl_search_hansard after a short wait with the same filters.',
+      retryable: true,
+      thrownBy: 'service',
+    },
   ],
   async handler(input, ctx) {
     validateDateRange(input.startDate, input.endDate);
@@ -294,11 +345,12 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
       source: 'hansard' as const,
       limit,
     };
+    const empty = result.payload.items.length === 0;
     return deliverPayload(result.payload, {
       tool: 'ukparl_search_hansard',
       selection: { ...filters, limit, cursor: input.cursor },
       contentCursor: input.contentCursor,
-      collection: { count: result.count, repage: result.repage },
+      collection: result.collection,
       retained: (selected) => ({
         source: selected.source,
         ...(selected.items[0]
@@ -314,7 +366,7 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
       enrichmentFor: (selected) => ({
         applied,
         coverage: HANSARD_COVERAGE,
-        notice: `${LICENCE_NOTICE} Historical completeness is not guaranteed. The Parliament website warns of missing 2004–2006 content; some API records exist, which does not resolve that warning. The archive starts on 1803-11-22; the API minimum date is unknown. No legacy archive fallback is performed.${input.limit > limit ? ` Requested limit ${input.limit} is capped at ${limit}.` : ''}${selected.items.some((item) => item.detailLevel === 'summary') ? ' Some results lack ContributionTextFull and are labelled summaries; inspect their official contribution links.' : ''}${result.count === 0 ? ' No matches. Repeat ukparl_search_hansard with a broader query or fewer named filters.' : ''}${result.count === 0 && (input.startDate || input.endDate) ? ' Repeat ukparl_search_hansard with a wider date range.' : ''}${result.count === 0 ? ' Call ukparl_lookup_reference with topic=coverage; an empty result does not establish that Parliament did not debate the topic.' : ''}`,
+        notice: `${LICENCE_NOTICE} Historical completeness is not guaranteed. The Parliament website warns of missing 2004–2006 content; some API records exist, which does not resolve that warning. The archive starts on 1803-11-22; the API minimum date is unknown. No legacy archive fallback is performed.${input.limit > limit ? ` Requested limit ${input.limit} is capped at ${limit}.` : ''}${selected.items.some((item) => item.detailLevel === 'summary') ? ' Some results lack ContributionTextFull and are labelled summaries; inspect their official contribution links.' : ''}${empty ? ' No matches. Repeat ukparl_search_hansard with a broader query or fewer named filters.' : ''}${empty && (input.startDate || input.endDate) ? ' Repeat ukparl_search_hansard with a wider date range.' : ''}${empty ? ' Call ukparl_lookup_reference with topic=coverage; an empty result does not establish that Parliament did not debate the topic.' : ''}`,
         totalCount: selected.page.total,
         ...(input.limit > limit ? { requestedLimit: input.limit } : {}),
         ...(selected.page.hasMore

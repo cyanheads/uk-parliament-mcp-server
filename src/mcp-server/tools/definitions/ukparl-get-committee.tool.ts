@@ -3,7 +3,7 @@
  * @module mcp-server/tools/definitions/ukparl-get-committee.tool
  */
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { CommitteeRecordSchema } from '@/services/committees/committee-models.js';
 import {
   CommitteeBusinessSortSchema,
@@ -19,6 +19,7 @@ import {
   readCollectionCursor,
 } from '@/services/parliament-http/parliament-cursors.js';
 import {
+  collectionOf,
   DeliveryShape,
   deliverPayload,
   enrichmentField,
@@ -241,7 +242,7 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       reason: 'http_invalid_params',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'The official API returned HTTP 400 for this request.',
+      when: 'The official API returned HTTP 400 or 422 for this request.',
       recovery:
         'Check the selected identifiers and filters, then repeat ukparl_get_committee with valid arguments.',
       retryable: false,
@@ -311,7 +312,7 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       thrownBy: 'service',
       when: 'Collection or content cursor does not match this selection.',
       recovery:
-        'Repeat the same tool with unchanged filters and no cursor or contentCursor to restart.',
+        'Repeat ukparl_get_committee with unchanged filters and no cursor or contentCursor to restart.',
     },
     {
       reason: 'source_changed',
@@ -319,7 +320,7 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       thrownBy: 'service',
       when: 'Selected source metadata changed during content retrieval.',
       recovery:
-        'Repeat the same tool with original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
+        'Repeat ukparl_get_committee with original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
     },
     {
       reason: 'call_deadline_exceeded',
@@ -337,10 +338,61 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       recovery:
         'Repeat ukparl_get_committee with a lower limit, a committeeId for inquiries, or a shorter opened or published date window; retry later if it still fails.',
     },
+    {
+      reason: 'http_route_missing',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 404 for a list, reference or section route.',
+      recovery:
+        'Repeat ukparl_get_committee later with the same selection; report the missing official API route if HTTP 404 persists.',
+      retryable: false,
+    },
+    {
+      reason: 'http_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 408 or 425.',
+      recovery: 'Wait briefly, then repeat ukparl_get_committee with the same selection.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_html',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned an HTML page instead of JSON.',
+      recovery:
+        'Repeat ukparl_get_committee in a few minutes with the same selection; the source served a web page, not data.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_not_json',
+      code: JsonRpcErrorCode.SerializationError,
+      thrownBy: 'service',
+      when: 'The official API returned a body that is not JSON.',
+      recovery:
+        'Repeat ukparl_get_committee later with the same selection; report the source if its body stays unreadable.',
+    },
+    {
+      reason: 'upstream_contract_mismatch',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'Official API data failed its expected shape or contradicted its own totals.',
+      recovery:
+        'Repeat ukparl_get_committee with the same filters and no cursor or contentCursor; report the source change if the mismatch persists.',
+      retryable: false,
+    },
+    {
+      reason: 'network_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The network connection to the official API failed.',
+      recovery: 'Repeat ukparl_get_committee after a short wait with the same selection.',
+      retryable: true,
+    },
   ],
   async handler(input, ctx) {
     const { mode } = input;
-    const collection =
+    const paged =
       mode === 'search' ||
       mode === 'members' ||
       mode === 'inquiries' ||
@@ -463,9 +515,9 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       conflicts.push(
         `sortOrder=${JSON.stringify(input.sortOrder)} is incompatible with mode=publications; use PublicationDateAscending, PublicationDateDescending, ResponseDateAscending or ResponseDateDescending.`,
       );
-    if (!collection && input.cursor !== undefined)
+    if (!paged && input.cursor !== undefined)
       conflicts.push(`cursor is unsupported for singular mode=${mode}; omit cursor.`);
-    if (!collection && input.limit !== undefined)
+    if (!paged && input.limit !== undefined)
       conflicts.push(`limit is unsupported for singular mode=${mode}; omit limit.`);
     if (
       (mode === 'inquiries' || mode === 'publications') &&
@@ -484,13 +536,13 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
     const cap = 100;
     const requestedLimit = input.limit ?? 10;
     const limit = Math.min(cap, requestedLimit);
-    const selection = { mode, filters, ...(collection ? { limit, cursor: input.cursor } : {}) };
+    const selection = { mode, filters, ...(paged ? { limit, cursor: input.cursor } : {}) };
     const applied = AppliedSchema.parse({
       mode,
       source: 'committees',
       filters: '/filters',
       showOnWebsiteOnly: true,
-      ...(collection ? { limit } : {}),
+      ...(paged ? { limit } : {}),
       ...(mode === 'members'
         ? {
             membershipStatus:
@@ -502,13 +554,13 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
           }
         : {}),
     });
-    const notice = `${LICENCE_NOTICE} Committee personId and membership recordId are source-specific; memberId comes only from memberInfo.mnisId. Inquiries includes every business type, including isInquiry=false. A null file URL is unavailable; apiRoute is a relative Committees API route returning base64 JSON, not a public page, and additionalContentUrl may provide the published report. Only mode=evidence_document downloads a file: the evidence Html rendition, verbatim, without text extraction.${collection && requestedLimit > cap ? ` Requested limit ${requestedLimit} is capped at ${cap}.` : ''}`;
+    const notice = `${LICENCE_NOTICE} Committee personId and membership recordId are source-specific; memberId comes only from memberInfo.mnisId. Inquiries includes every business type, including isInquiry=false. A null file URL is unavailable; apiRoute is a relative Committees API route returning base64 JSON, not a public page, and additionalContentUrl may provide the published report. Only mode=evidence_document downloads a file: the evidence Html rendition, verbatim, without text extraction.${paged && requestedLimit > cap ? ` Requested limit ${requestedLimit} is capped at ${cap}.` : ''}`;
     const enrichment = {
       applied,
       notice,
-      ...(collection && requestedLimit > cap ? { requestedLimit } : {}),
+      ...(paged && requestedLimit > cap ? { requestedLimit } : {}),
     };
-    if (!collection) {
+    if (!paged) {
       using call = getParliamentHttp().beginCall(ctx);
       const service = getCommittees();
       if (!requiredId) throw ctx.fail('invalid_mode_arguments', missingIdMessage);
@@ -631,10 +683,11 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
                 : invalidCursor();
     const items = response.data.items;
     if (items.length > limit || (items.length === 0 && cursor.offset < response.data.totalResults))
-      throw validationError(
+      throw ctx.fail(
+        'upstream_contract_mismatch',
         'Committee collection does not agree with its requested size or source total.',
       );
-    const repage = (count: number) => ({
+    const collection = collectionOf(items, (shown) => ({
       mode,
       filters,
       source: response.source,
@@ -643,20 +696,20 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
         links: response.data.links,
         itemsState: response.data.itemsState,
       },
-      items: items.slice(0, count),
-      page: pageFor(cursor, count, response.data.totalResults),
+      items: shown,
+      page: pageFor(cursor, shown.length, response.data.totalResults),
       ...(items.length === 0
         ? {
             guidance:
               'No website-visible records matched; broaden the text, change the membership selector, or discover another committee ID with mode=search.',
           }
         : {}),
-    });
-    return deliverPayload(repage(items.length), {
+    }));
+    return deliverPayload(collection.repage(items), {
       tool: 'ukparl_get_committee',
       selection,
       contentCursor: input.contentCursor,
-      collection: { count: items.length, repage },
+      collection,
       retained: (selected) => ({ source: selected.source, page: selected.page }),
       enrichmentFor: (selected) => ({
         ...enrichment,

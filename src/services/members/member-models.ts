@@ -28,7 +28,10 @@ export const MemberLinkSchema = z
   .object({ rel: text, href: text, method: text })
   .describe('Published relationship link; href may be relative.')
   .meta({ id: 'MemberLink' });
-/** Complete published party metadata, including sparse historical values. */
+/**
+ * Complete published party metadata, including sparse historical values. Its `id` emits it once
+ * in each tool's `outputSchema` `$defs`, however many records carry a party.
+ */
 export const PartySchema = z
   .object({
     id: sourceId,
@@ -41,7 +44,8 @@ export const PartySchema = z
     governmentType: integer,
     isIndependentParty: flag,
   })
-  .describe('Published party metadata.');
+  .describe('Published party metadata.')
+  .meta({ id: 'Party' });
 const StatusSchema = z
   .object({
     statusIsActive: flag,
@@ -52,6 +56,27 @@ const StatusSchema = z
     statusStartDate: text,
   })
   .describe('Published membership status and its effective date.');
+/** One House membership period: a member's latest one, or one period of a constituency's representation. */
+export const HouseMembershipSchema = z
+  .object({
+    membershipFrom: text,
+    membershipFromId: z
+      .number()
+      .int()
+      .nullish()
+      .describe(
+        'House 1: a constituencyId for ukparl_get_constituency; house 2: the Lords membership type in membershipFrom. Null or omitted means unavailable.',
+      ),
+    house: chamber,
+    membershipStartDate: text,
+    membershipEndDate: text,
+    membershipEndReason: text,
+    membershipEndReasonNotes: text,
+    membershipEndReasonId: integer,
+    membershipStatus: StatusSchema.nullish().describe('Latest source membership status.'),
+  })
+  .describe('Published House membership period.')
+  .meta({ id: 'HouseMembership' });
 /** Member profile; an asOf search returns its latest* fields as they stood on that date. */
 export const MemberSchema = z
   .object({
@@ -64,25 +89,13 @@ export const MemberSchema = z
       'Source party: current on a profile or search, held on the date on an asOf search; possibly unknown in historical results.',
     ),
     gender: text,
-    latestHouseMembership: z
-      .object({
-        membershipFrom: text,
-        membershipFromId: integer,
-        house: chamber,
-        membershipStartDate: text,
-        membershipEndDate: text,
-        membershipEndReason: text,
-        membershipEndReasonNotes: text,
-        membershipEndReasonId: integer,
-        membershipStatus: StatusSchema.nullish().describe('Latest source membership status.'),
-      })
-      .nullish()
-      .describe(
-        'Source House membership: latest on a profile or search, the one held on the date on an asOf search.',
-      ),
+    latestHouseMembership: HouseMembershipSchema.nullish().describe(
+      'Source House membership: latest on a profile or search, the one held on the date on an asOf search.',
+    ),
     thumbnailUrl: text,
   })
-  .describe('Complete published member metadata.');
+  .describe('Complete published member metadata.')
+  .meta({ id: 'Member' });
 /** One whole biography period, retaining representation-specific constituency dates. */
 export const BiographyPeriodSchema = z
   .object({

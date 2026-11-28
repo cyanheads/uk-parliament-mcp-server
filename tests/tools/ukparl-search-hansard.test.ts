@@ -174,7 +174,10 @@ describe('ukparl_search_hansard', () => {
       const result = await runToolContract(ukparlSearchHansard, {});
       expect(result.isError).toBe(true);
       expect(result.structuredContent).toMatchObject({
-        error: { code: JsonRpcErrorCode.ValidationError },
+        error: {
+          code: JsonRpcErrorCode.ServiceUnavailable,
+          data: { reason: 'upstream_contract_mismatch', retryable: false },
+        },
       });
       expect(text(result)).toContain('Parliament JSON did not match');
     },
@@ -467,7 +470,7 @@ describe('ukparl_search_hansard', () => {
     error(
       await runToolContract(ukparlSearchHansard, { cursor: 'broken!' }),
       'invalid_cursor',
-      'Repeat the same tool with the same filters and no cursor or contentCursor to start a new page sequence.',
+      'Repeat ukparl_search_hansard with the same filters and no cursor or contentCursor to start a new page sequence.',
     );
     const foreign = advanceCollectionCursor(
       readCollectionCursor(undefined, {
@@ -519,14 +522,23 @@ describe('ukparl_search_hansard', () => {
     expect(requests).toHaveLength(1);
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({
-      error: { code: JsonRpcErrorCode.ValidationError, message: expect.any(String) },
+      error: {
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        message: expect.any(String),
+        data: { reason: 'upstream_contract_mismatch', retryable: false },
+      },
     });
     expect(result.structuredContent).not.toHaveProperty('items');
     expect(result.structuredContent).not.toHaveProperty('page');
-    const failure = result.structuredContent as { error: { message: string } };
+    const failure = result.structuredContent as {
+      error: { message: string; data: { recovery: { hint: string } } };
+    };
     expect(failure.error.message).toMatch(/paginat|empty page/i);
-    expect(failure.error.message).toMatch(/retry|repeat|restart/i);
+    // The restart guidance is the tool's declared recovery, rendered as the Recovery line.
+    expect(failure.error.data.recovery.hint).toMatch(/repeat/i);
+    expect(failure.error.data.recovery.hint).toContain('no cursor or contentCursor');
     expect(text(result)).toContain(failure.error.message);
+    expect(text(result)).toContain(`Recovery: ${failure.error.data.recovery.hint}`);
   });
 
   it('fails a valid cursor whose source page is empty before its reported total as a source inconsistency, never as cursor input', async () => {
@@ -538,7 +550,10 @@ describe('ukparl_search_hansard', () => {
     for (const limit of [1, 2]) {
       const result = await runToolContract(ukparlSearchHansard, { limit, cursor });
       expect(result.structuredContent).toMatchObject({
-        error: { code: JsonRpcErrorCode.ValidationError, data: { retryable: false } },
+        error: {
+          code: JsonRpcErrorCode.ServiceUnavailable,
+          data: { reason: 'upstream_contract_mismatch', retryable: false },
+        },
       });
       expect(result.structuredContent).not.toMatchObject({
         error: { data: { reason: 'invalid_cursor' } },
@@ -655,7 +670,7 @@ describe('ukparl_search_hansard', () => {
     error(
       await runToolContract(ukparlSearchHansard, { ...input, contentCursor: cursor }),
       'source_changed',
-      'Repeat the same tool with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
+      'Repeat ukparl_search_hansard with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
     );
   });
 

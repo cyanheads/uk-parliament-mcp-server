@@ -110,7 +110,7 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
       reason: 'http_invalid_params',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'The official API returned HTTP 400 for this request.',
+      when: 'The official API returned HTTP 400 or 422 for this request.',
       recovery:
         'Check the selected identifiers and filters, then repeat ukparl_get_bill with valid arguments.',
       retryable: false,
@@ -173,7 +173,7 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
       code: JsonRpcErrorCode.InvalidParams,
       when: 'A collection or content cursor is malformed or bound to another selection.',
       recovery:
-        'Repeat the same tool with the same filters and no cursor or contentCursor to start a new page sequence.',
+        'Repeat ukparl_get_bill with the same filters and no cursor or contentCursor to start a new page sequence.',
       thrownBy: 'service',
     },
     {
@@ -181,7 +181,7 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
       code: JsonRpcErrorCode.Conflict,
       when: 'The selected payload changed during content retrieval.',
       recovery:
-        'Repeat the same tool with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
+        'Repeat ukparl_get_bill with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
       thrownBy: 'service',
     },
     {
@@ -206,6 +206,48 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
       when: 'The official API returned an HTTP 5xx server error.',
       recovery:
         'Repeat ukparl_get_bill with a lower limit or an amendmentNumber, decision or memberId filter on amendments; retry later if it still fails.',
+    },
+    {
+      reason: 'http_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 408 or 425.',
+      recovery: 'Wait briefly, then repeat ukparl_get_bill with the same selection.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_html',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned an HTML page instead of JSON.',
+      recovery:
+        'Repeat ukparl_get_bill in a few minutes with the same selection; the source served a web page, not data.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_not_json',
+      code: JsonRpcErrorCode.SerializationError,
+      thrownBy: 'service',
+      when: 'The official API returned a body that is not JSON.',
+      recovery:
+        'Repeat ukparl_get_bill later with the same selection; report the source if its body stays unreadable.',
+    },
+    {
+      reason: 'upstream_contract_mismatch',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'Official API data failed its expected shape or contradicted its own totals.',
+      recovery:
+        'Repeat ukparl_get_bill with the same selection and no cursor or contentCursor; report the source change if the mismatch persists.',
+      retryable: false,
+    },
+    {
+      reason: 'network_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The network connection to the official API failed.',
+      recovery: 'Repeat ukparl_get_bill after a short wait with the same selection.',
+      retryable: true,
     },
   ],
   async handler(input, ctx) {
@@ -233,7 +275,7 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
       tool: 'ukparl_get_bill',
       selection: { ...applied, cursor: input.cursor },
       contentCursor: input.contentCursor,
-      ...('repage' in result ? { collection: { count: result.count, repage: result.repage } } : {}),
+      ...('collection' in result ? { collection: result.collection } : {}),
       retained: (payload) => ({
         ...(payload.source ? { source: payload.source } : {}),
         identity: {

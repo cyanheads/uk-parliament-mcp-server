@@ -129,7 +129,7 @@ ENV NODE_ENV=production
 # OCI image metadata (https://github.com/opencontainers/image-spec/blob/main/annotations.md)
 ARG APP_VERSION
 LABEL org.opencontainers.image.title="uk-parliament-mcp-server"
-LABEL org.opencontainers.image.description="Search UK Parliament bills, members, votes, Hansard, written questions, ministerial statements, and committees via MCP. STDIO or Streamable HTTP."
+LABEL org.opencontainers.image.description="Search UK Parliament bills, members, constituencies, votes, Hansard, written questions, ministerial statements, and committees via MCP. STDIO or Streamable HTTP."
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL org.opencontainers.image.version="${APP_VERSION}"
 LABEL org.opencontainers.image.source="https://github.com/cyanheads/uk-parliament-mcp-server"

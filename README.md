@@ -1,7 +1,7 @@
 <div align="center">
   <h1>@cyanheads/uk-parliament-mcp-server</h1>
-  <p><b>Search UK Parliament bills, members, votes, Hansard, written questions, ministerial statements, and committees via MCP. STDIO or Streamable HTTP.</b>
-  <div>10 Tools</div>
+  <p><b>Search UK Parliament bills, members, constituencies, votes, Hansard, written questions, ministerial statements, and committees via MCP. STDIO or Streamable HTTP.</b>
+  <div>11 Tools</div>
   </p>
 </div>
 
@@ -29,7 +29,7 @@
 
 ## Overview
 
-Westminster records from the official UK Parliament Bills, Members, Commons and Lords Votes, Hansard, Written Questions and Statements, and Committees APIs. Search parliamentary business, retrieve selected records and source links, and trace members, bills, votes, answers, statements, and committee publications across their distinct identifiers. Runs as a stdio process, a local Streamable HTTP server, or the public hosted endpoint above; no API key is required.
+Westminster records from the official UK Parliament Bills, Members, Commons and Lords Votes, Hansard, Written Questions and Statements, and Committees APIs. Search parliamentary business, retrieve selected records and source links, and trace members, constituencies, bills, votes, answers, statements, and committee publications across their distinct identifiers. Runs as a stdio process, a local Streamable HTTP server, or the public hosted endpoint above; no API key is required.
 
 ### Tools
 
@@ -40,6 +40,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 | `ukparl_get_bill` | Retrieve bill details, stages, publications, amendments, and ping-pong motions |
 | `ukparl_search_members` | Find current and former MPs and peers, including dated membership searches |
 | `ukparl_get_member` | Retrieve profiles, roles, committee seats, official contacts, interests, and voting history |
+| `ukparl_get_constituency` | Find current constituencies by name or postcode; read a seat's MPs and election results |
 | `ukparl_search_divisions` | Search House-scoped divisions and member votes; inspect metadata, voters, and party totals |
 | `ukparl_search_hansard` | Search spoken contributions with complete source text where supplied |
 | `ukparl_search_questions` | Search question and answer previews or retrieve complete question details |
@@ -52,7 +53,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 - `topic`: `identifiers`, `coverage`, `bill_stages`, `bill_types`, `parties`, `departments`, or `answering_bodies`; live directories default to 10 rows, capped at 20, with optional `nameContains` AND-token filtering
 - `house` is required only for `parties`; that directory covers active parties in the selected House, not every historical party. Static guides accept neither House nor name filters
-- Identifier guidance distinguishes reference `stageId` from bill-specific `billStageId`, House-scoped division IDs, Questions API IDs from UINs, and committee person IDs from Members API IDs
+- Identifier guidance distinguishes reference `stageId` from bill-specific `billStageId`, House-scoped division IDs, Questions API IDs from UINs, committee person IDs from Members API IDs, and `constituencyId` (each boundary set has its own) from `electionId`
 - `departments` IDs feed `ukparl_search_bills.departmentId`; they are distinct from the answering-body IDs that filter written questions and statements
 
 ---
@@ -77,7 +78,8 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_search_members` <sub>tool</sub>
 
-- Optional `name`, `constituency` (source location text: constituency name or postcode), `partyId`, and `house`; `currentOnly` defaults to `false`, including current and former members. Defaults to 10 rows, capped at 20
+- Optional `name`, `constituency` (location text: constituency name or postcode), `partyId`, and `house`; `currentOnly` defaults to `false`, including current and former members. Defaults to 10 rows, capped at 20
+- `constituency` matches each member's latest seat, not seat history: a seat's earlier MPs whose latest seat is another or an abolished seat, or the Lords, are absent, with or without `currentOnly`. `ukparl_get_constituency` `mode: "representations"` lists a seat's MPs
 - `asOf` selects membership on a real `YYYY-MM-DD` date and accepts `name`, pagination, and `currentOnly: false` alongside it; the source returns `latestParty`, `latestHouseMembership` and the display name as they stood on that date, not the member's current values
 - Summary hits carry `memberId` for `ukparl_get_member`; the payload carries one `source` and the `page`. Unknown source fields remain absent or null
 
@@ -88,6 +90,17 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 - Required `memberId`; `section`: `profile` (default), `roles`, `committee_seats`, `contact`, `interests`, or `voting`. Roles without `category` returns an availability outline; select a returned category for whole role periods
 - `house` is required for interests and voting, and omitted elsewhere. Local histories default to 20 rows, capped at 50; voting uses native 20-row pages regardless of `limit`
 - `found` and `guidance` distinguish missing members and unavailable source collections. Interest trees and committee relationships retain source pointers; voting preserves recorded lobby and teller facts without inferring abstention or lifetime participation
+- A roles `representations` or `electionsContested` row's `value.id` is a `constituencyId` for `ukparl_get_constituency`
+
+---
+
+### `ukparl_get_constituency` <sub>tool</sub>
+
+- `mode: "search"` (default) takes an optional `query`, part of a current seat name or a postcode, and lists all 650 current seats without one; `resultType` reports how the source matched it. Defaults to 10 rows, capped at 20
+- The other modes require `constituencyId`: `detail`; `representations`, membership periods with `memberId` for `ukparl_get_member` (a member can repeat); `election_results`, a seat's elections without candidates; `election_result`, one election with its candidates, the latest unless `electionId` from `election_results` is set
+- Each boundary set has its own `constituencyId` (Bath is 3895 since 2024 and 3308 before). Search covers current seats only: an abolished seat's ID is the `value.id` of a `ukparl_get_member` roles `representations` or `electionsContested` row
+- `turnout` counts valid votes, not a percentage; `voteShare` is a fraction of 1. Candidate `memberId` is null in the source, winners included, so reach winners through `representations`. Older seats have partial coverage: an empty list never means no MP or election
+- An unknown `constituencyId` returns `found: false` with `guidance`; a known seat without the requested election returns `found: true`, no record, and `guidance` naming `mode: "election_results"`
 
 ---
 
@@ -97,6 +110,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 - Other modes require a `divisionId` from the same House. Voters default to 20 rows, capped at 50, with exact source `party` labels and `lobby`: Commons `aye`, `no`, `not_recorded`; Lords `content`, `not_content`
 - Detail preserves headline counts and teller identities; `partyTotals` counts listed non-tellers and tellers separately. `not_recorded` is the source list, never an abstention claim; member searches include teller participation
 - Search with `memberId` returns `memberVote: { memberId, lobby, wasTeller }` on each result, using the House's recorded lobby. A missing result does not imply abstention
+- A first search page adds `totalCount` from the official House count when available; when it is not, a notice says why and `page.nextCursor` still pages while `hasMore` is true. Voters report their roster total
 
 ---
 
@@ -154,9 +168,9 @@ Agent-friendly output:
 - Whole-record pagination — `page.returned`, `hasMore`, and `nextCursor` describe actually emitted records, with `total` only when known. The caller's `limit` sets the page size; a collection cursor resumes at its offset under any `limit`, while member voting's native-page cursors keep their 20-row page
 - Lossless large records — `delivery: "full" | "outline" | "fragment"`; a record whose own JSON passes 24,000 UTF-8 bytes returns `contentPage` descriptors in replies that fit 24,000 bytes across both output surfaces, and repeating the original inputs plus each `contentCursor` reconstructs it exactly
 - Compact JSON — content renders complete values as reversible JSON blocks with clickable source links. An outline entry's optional `jsonValue` is complete JSON text you can decode directly; its `contentCursor` still retrieves the same value. Fragment sizes adapt to the response budget; concatenate their JSON text before decoding
-- Explicit recovery — `invalid_cursor` restarts a selection; `source_changed` restarts content retrieval after an upstream revision. An upstream 5xx is `http_server_error` and a spent call budget is `call_deadline_exceeded`; each tool's hint names its next step, including the narrower inputs that reduce upstream work where the tool has them. Search previews, missing records, and unavailable collections remain distinct
+- Explicit recovery — `invalid_cursor` restarts a selection; `source_changed` restarts content retrieval after an upstream revision. An upstream 5xx is `http_server_error`, a spent call budget is `call_deadline_exceeded`, and data that fails its expected shape or contradicts its own totals is `upstream_contract_mismatch`; each tool's hint names its next step, including the narrower inputs that reduce upstream work where the tool has them. Search previews, missing records, and unavailable collections remain distinct
 - Selector errors name each missing or incompatible field and its repair in deterministic order, before network requests; existing error reasons and recovery hints remain stable
-- The `uk-parliament-guide` skill carries the identifier chains across Members, Bills, Votes, Hansard, Questions, Statements and Committees IDs, plus the gates for choosing a House, a member's past party, unrecorded votes, official counts, and written versus spoken records; MCP clients read it as the resource `skill://uk-parliament-guide/SKILL.md`, and it ships in the npm package under `skills/`
+- The `uk-parliament-guide` skill carries the identifier chains across Members, Constituencies, Bills, Votes, Hansard, Questions, Statements and Committees IDs, plus the gates for choosing a House, a member's past party, unrecorded votes, official counts, and written versus spoken records; MCP clients read it as the resource `skill://uk-parliament-guide/SKILL.md`, and it ships in the npm package under `skills/`
 
 ## Getting started
 
@@ -198,7 +212,7 @@ No API key is required. For Docker or a source build, see [Running the server](#
 | `MCP_SESSION_MODE` | HTTP session mode: `stateless`, `stateful`, or `auto`. | `stateless` |
 | `MCP_AUTH_MODE` | Authentication: `none`, `jwt`, or `oauth`. | `none` |
 | `MCP_LOG_LEVEL` | Log level (`debug`, `info`, `warning`, `error`, etc.). | `info` |
-| `LOGS_DIR` | Directory for log files (Node.js only). | `<app-root>/logs` |
+| `LOGS_DIR` | Directory for log files (Node.js only). A relative path resolves against the application root, which for an installed server is the server package's own directory. | `<app-root>/logs` |
 | `STORAGE_PROVIDER_TYPE` | Storage backend: `in-memory`, `filesystem`, `supabase`, `cloudflare-kv/r2/d1`. | `in-memory` |
 | `OTEL_ENABLED` | Enable [OpenTelemetry](https://github.com/cyanheads/mcp-ts-core/tree/main/docs/telemetry). | `false` |
 
@@ -249,11 +263,12 @@ The image defaults to HTTP transport, stateless sessions, and logs to `/var/log/
 
 | Directory | Purpose |
 |:---|:---|
-| `src/mcp-server/tools/definitions` | Ten tool definitions (`*.tool.ts`). |
+| `src/mcp-server/tools/definitions` | Eleven tool definitions (`*.tool.ts`). |
 | `src/services/parliament-http` | Fixed-origin transport, provenance, cursors, answering-body filter check, and lossless content delivery. |
 | `src/services/bills` | Bill search, scrutiny records, publications, and reference directories. |
 | `src/services/members` | Member discovery, profiles, biographies, interests, and voting history. |
-| `src/services/divisions` | Commons/Lords division metadata and recorded voter collections. |
+| `src/services/constituencies` | Constituency search, seat detail, representation history, and election results. |
+| `src/services/divisions` | Commons/Lords division metadata, recorded voter collections, and the official search count. |
 | `src/services/hansard` | Spoken contribution search and historical coverage metadata. |
 | `src/services/questions` | Written question previews and complete question/answer records. |
 | `src/services/statements` | Written ministerial statement previews and complete statement records. |

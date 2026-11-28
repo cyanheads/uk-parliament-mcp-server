@@ -28,6 +28,21 @@ import { renderedPayload, text } from './rendered-payload.js';
 async function run(input: Record<string, unknown> = {}) {
   return runToolContract(ukparlSearchQuestions, input);
 }
+/** The public record of a fixture question: every identifier as a decimal string. */
+function publicQuestion(value: ReturnType<typeof question>) {
+  return {
+    ...value,
+    id: String(value.id),
+    questionId: String(value.id),
+    askingMemberId: '77',
+    askingMember: { ...value.askingMember, id: '77' },
+    answeringBodyId: '13',
+    answeringMemberId: '78',
+    answeringMember: { ...value.answeringMember, id: '78' },
+    correctingMemberId: '79',
+    correctingMember: { ...value.correctingMember, id: '79' },
+  };
+}
 /** Rebuild the value behind one content cursor through actual bounded replies to `input`. */
 async function reconstruct(input: Record<string, unknown>, cursor: string): Promise<unknown> {
   let next: string | undefined = cursor;
@@ -299,9 +314,9 @@ describe('ukparl_search_questions', () => {
     const output = ukparlSearchQuestions.output.parse(result.structuredContent);
     expect(output).toMatchObject({
       found: true,
-      record: { ...value, questionId: '701', detailLevel: 'complete' },
+      record: { ...publicQuestion(value), detailLevel: 'complete' },
     });
-    expect(renderedPayload(text(result))).toMatchObject({ record: value });
+    expect(renderedPayload(text(result))).toMatchObject({ record: publicQuestion(value) });
     expect(result.structuredContent).toMatchObject({ source: { url: requests[0]!.href } });
     expect(Reflect.get(result.structuredContent!, 'record')).not.toHaveProperty('source');
     expect(renderedPayload(text(result)).record).not.toHaveProperty('source');
@@ -313,6 +328,62 @@ describe('ukparl_search_questions', () => {
       expect(text(result)).toContain(url);
     expect(requests).toHaveLength(1);
     expect(requests[0]!.pathname).toBe('/api/writtenquestions/questions/701');
+  });
+  it('emits question, member and answering-body IDs as decimal strings on both surfaces', async () => {
+    const unanswered = {
+      ...question(702),
+      answeringMemberId: null,
+      answeringMember: null,
+      correctingMemberId: null,
+      correctingMember: null,
+    };
+    installQuestions((url) =>
+      url.pathname.endsWith('/701') ? item() : page([question(), unanswered]),
+    );
+    const ids = publicQuestion(question());
+    const search = await run({ limit: 2 });
+    expect(search.isError).not.toBe(true);
+    const nulls = {
+      id: '702',
+      questionId: '702',
+      answeringMemberId: null,
+      answeringMember: null,
+      correctingMemberId: null,
+      correctingMember: null,
+    };
+    for (const items of [
+      Reflect.get(search.structuredContent!, 'items'),
+      renderedPayload(text(search)).items,
+    ])
+      expect(items).toMatchObject([ids, nulls]);
+    const detail = await run({ mode: 'detail', questionId: '701' });
+    expect(detail.isError).not.toBe(true);
+    for (const record of [
+      Reflect.get(detail.structuredContent!, 'record'),
+      renderedPayload(text(detail)).record,
+    ])
+      expect(record).toMatchObject(ids);
+  });
+  it('advertises string IDs in the QuestionRecord and QuestionMember definitions items and record share', () => {
+    const schema = z.toJSONSchema(ukparlSearchQuestions.output, {
+      io: 'output',
+      target: 'draft-2020-12',
+    });
+    const defs = schema.$defs as Record<string, { properties: Record<string, unknown> }>;
+    const record = defs.QuestionRecord!.properties;
+    for (const key of ['id', 'questionId', 'askingMemberId', 'answeringBodyId'])
+      expect(record[key], key).toMatchObject({ type: 'string' });
+    for (const key of ['answeringMemberId', 'correctingMemberId'])
+      expect(record[key], key).toMatchObject({ type: ['string', 'null'] });
+    for (const key of ['askingMember', 'answeringMember', 'correctingMember'])
+      expect(record[key], key).toMatchObject({
+        anyOf: [{ $ref: '#/$defs/QuestionMember' }, { type: 'null' }],
+      });
+    expect(defs.QuestionMember!.properties.id).toMatchObject({ type: 'string' });
+    expect(schema.properties).toMatchObject({
+      record: { $ref: '#/$defs/QuestionRecord' },
+      items: { items: { $ref: '#/$defs/QuestionRecord' } },
+    });
   });
   it('preserves omitted and null fields without false answer states or attachment counts', async () => {
     installQuestions(() => ({
@@ -328,7 +399,15 @@ describe('ukparl_search_questions', () => {
       askingMember: null,
       groupedQuestions: null,
     });
-    for (const key of ['attachmentCount', 'isWithdrawn', 'dateAnswered', 'answerIsHolding'])
+    for (const key of [
+      'attachmentCount',
+      'isWithdrawn',
+      'dateAnswered',
+      'answerIsHolding',
+      'askingMemberId',
+      'answeringBodyId',
+      'answeringMemberId',
+    ])
       expect(output.record).not.toHaveProperty(key);
     expect(renderedPayload(text(result))).toMatchObject({
       record: { uin: null, answerText: null },
@@ -581,7 +660,7 @@ describe('ukparl_search_questions', () => {
         entry.contentCursor,
       );
     expect(reconstructed).toMatchObject({
-      record: { ...question(701, answer), questionId: '701', detailLevel: 'complete' },
+      record: { ...publicQuestion(question(701, answer)), detailLevel: 'complete' },
     });
   });
   it('rejects rebound content cursors and changed source revisions with both recovery surfaces', async () => {
@@ -594,11 +673,13 @@ describe('ukparl_search_questions', () => {
     expect(rebound.structuredContent).toMatchObject({
       error: { data: { reason: 'invalid_cursor' } },
     });
-    expect(text(rebound)).toContain('no cursor or contentCursor');
+    expect(text(rebound)).toContain(
+      'Repeat ukparl_search_questions with the same filters and no cursor or contentCursor to start a new page sequence.',
+    );
     answer = 'Changed answer';
     const changed = await run({ mode: 'detail', questionId: '701', contentCursor: cursor });
     const hint =
-      'Repeat the same tool with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.';
+      'Repeat ukparl_search_questions with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.';
     expect(changed.structuredContent).toMatchObject({
       error: { data: { reason: 'source_changed', recovery: { hint } } },
     });
@@ -701,24 +782,47 @@ describe('ukparl_search_questions', () => {
       'malformed JSON',
       () => new Response('{', { headers: { 'Content-Type': 'application/json' } }),
       JsonRpcErrorCode.SerializationError,
+      'upstream_not_json',
+      undefined,
     ],
     [
       'missing selected wrapper',
       () => Response.json({ totalResults: 0 }),
-      JsonRpcErrorCode.ValidationError,
+      JsonRpcErrorCode.ServiceUnavailable,
+      'upstream_contract_mismatch',
+      false,
     ],
     [
       'page larger than requested',
       () => page(Array.from({ length: 11 }, (_, index) => question(700 + index))),
-      JsonRpcErrorCode.ValidationError,
+      JsonRpcErrorCode.ServiceUnavailable,
+      'upstream_contract_mismatch',
+      false,
     ],
-    ['empty page inside the reported total', () => page([], 5), JsonRpcErrorCode.ValidationError],
-  ] as const)('keeps %s explicit instead of reporting no match', async (_name, response, code) => {
-    const { requests } = installQuestions(response);
-    const result = await run();
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent).toMatchObject({ error: { code } });
-    expect(requests).toHaveLength(1);
-    expect(text(result)).not.toContain('No questions matched');
-  });
+    [
+      'empty page inside the reported total',
+      () => page([], 5),
+      JsonRpcErrorCode.ServiceUnavailable,
+      'upstream_contract_mismatch',
+      false,
+    ],
+  ] as const)(
+    'keeps %s explicit instead of reporting no match',
+    async (_name, response, code, reason, retryable) => {
+      const { requests } = installQuestions(response);
+      const result = await run();
+      const hint = ukparlSearchQuestions.errors?.find((entry) => entry.reason === reason)?.recovery;
+      expect(hint).toContain('ukparl_search_questions');
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        error: { code, data: { reason, recovery: { hint } } },
+      });
+      const { data } = (result.structuredContent as { error: { data: object } }).error;
+      if (retryable === undefined) expect(data).not.toHaveProperty('retryable');
+      else expect(data).toMatchObject({ retryable });
+      expect(text(result)).toContain(`Recovery: ${hint}`);
+      expect(requests).toHaveLength(1);
+      expect(text(result)).not.toContain('No questions matched');
+    },
+  );
 });

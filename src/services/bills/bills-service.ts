@@ -3,9 +3,11 @@
  * @module services/bills/bills-service
  */
 import { z } from '@cyanheads/mcp-ts-core';
-import { invalidParams, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { invalidParams } from '@cyanheads/mcp-ts-core/errors';
 import { pageFor, readCollectionCursor } from '../parliament-http/parliament-cursors.js';
+import { collectionOf } from '../parliament-http/parliament-delivery.js';
 import {
+  contractMismatch,
   getParliamentHttp,
   type ParliamentCall,
   type ParliamentHttpService,
@@ -56,7 +58,8 @@ export interface GetBillInput {
 /** A full reference set and all request provenance, ready for local filtering. */
 export interface BillsReferenceSet {
   items: z.infer<typeof Bills.reference>[];
-  sources: Source[];
+  /** One per page read; the first page is always read. */
+  sources: [Source, ...Source[]];
 }
 /** Only an HTTPS legislation.gov.uk URL establishes a statute handoff. */
 function isLegislationUrl(value: string): boolean {
@@ -79,26 +82,23 @@ export class BillsService {
     call: ParliamentCall,
   ): Promise<BillsReferenceSet> {
     const path = topic === 'bill_stages' ? '/api/v1/Stages' : '/api/v1/BillTypes';
+    const page = (skip: number) =>
+      this.http.get(call, 'bills', path, billsPage(RawBills.reference), { Skip: skip, Take: 100 }, [
+        'Skip',
+        'Take',
+      ]);
     const items: BillsReferenceSet['items'] = [];
-    const sources: Source[] = [];
-    let total: number;
-    do {
-      const response = await this.http.get(
-        call,
-        'bills',
-        path,
-        billsPage(RawBills.reference),
-        { Skip: items.length, Take: 100 },
-        ['Skip', 'Take'],
-      );
-      sources.push(response.source);
-      total = response.data.totalResults;
+    let response = await page(0);
+    const sources: BillsReferenceSet['sources'] = [response.source];
+    while (true) {
       const rows = response.data.items ?? [];
-      if (!rows.length && items.length < total)
-        throw validationError('Bills reference pagination ended before its advertised total.');
+      if (!rows.length && items.length < response.data.totalResults)
+        throw contractMismatch('Bills reference pagination ended before its advertised total.');
       items.push(...rows.map((item) => Bills.reference.parse(normalizeBillValue(item))));
-    } while (items.length < total);
-    return { items, sources };
+      if (items.length >= response.data.totalResults) return { items, sources };
+      response = await page(items.length);
+      sources.push(response.source);
+    }
   }
 
   /** Search summaries without detail fan-out; reject unsupported stage/type IDs first. */
@@ -174,16 +174,16 @@ export class BillsService {
       }),
     );
     if (!rows.length && cursor.offset < response.data.totalResults)
-      throw validationError(
-        'Bills search pagination returned an empty page before its advertised total. Repeat ukparl_search_bills with the same filters and no cursor to restart pagination.',
+      throw contractMismatch(
+        'Bills search pagination returned an empty page before its advertised total.',
       );
-    const repage = (count: number) => ({
+    const collection = collectionOf(rows, (shown) => ({
       ...(input.query ? { query: input.query } : {}),
       source: response.source,
-      items: rows.slice(0, count),
-      page: pageFor(cursor, count, response.data.totalResults),
-    });
-    return { payload: repage(rows.length), repage, count: rows.length };
+      items: shown,
+      page: pageFor(cursor, shown.length, response.data.totalResults),
+    }));
+    return { payload: collection.repage(rows), collection };
   }
 
   /** Retrieve only the selected section; publications are paged locally after complete validation. */
@@ -245,7 +245,6 @@ export class BillsService {
         section,
         guidance,
       }),
-      count: 0,
     });
     if (!parent)
       return miss('Call ukparl_search_bills to find a billId before repeating ukparl_get_bill.');
@@ -300,7 +299,6 @@ export class BillsService {
           detailLevel: 'complete',
           legislationHandoff: handoff(),
         }),
-        count: 0,
       };
     if (!collection) {
       const path =
@@ -327,7 +325,6 @@ export class BillsService {
           source: response.source,
           detailLevel: 'complete',
         }),
-        count: 0,
       };
     }
     if (!cursor) throw new Error('Collection cursor must exist after section validation.');
@@ -394,24 +391,24 @@ export class BillsService {
         .slice(0, limit);
       total = response.data.totalResults;
       if (!rows.length && cursor.offset < total)
-        throw validationError(
-          `Bills ${section} pagination returned an empty page before its advertised total. Repeat ukparl_get_bill with the same section and parent identifiers and no cursor to restart pagination.`,
+        throw contractMismatch(
+          `Bills ${section} pagination returned an empty page before its advertised total.`,
         );
       source = response.source;
     }
-    const selectedRows = rows;
-    const repage = (count: number) =>
+    const selected = collectionOf(rows, (shown) =>
       GetBillOutputSchema.omit({ delivery: true }).parse({
         found: true,
         section,
         billId: input.billId,
-        items: selectedRows.slice(0, count),
+        items: shown,
         source,
         detailLevel: section === 'amendments' || section === 'motions' ? 'summary' : 'complete',
-        page: pageFor(cursor, count, total),
+        page: pageFor(cursor, shown.length, total),
         ...(publications ? { legislationHandoff: handoff(publications) } : {}),
-      });
-    return { payload: repage(rows.length), repage, count: rows.length };
+      }),
+    );
+    return { payload: selected.repage(rows), collection: selected };
   }
 }
 let service: BillsService | undefined;

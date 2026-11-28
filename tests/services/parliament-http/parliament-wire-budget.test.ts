@@ -125,7 +125,7 @@ it.each([
           {
             tool: 'parliament_collection_budget_fixture',
             selection: { limit: 20 },
-            collection: { count: 20, repage: (count) => ({ items: items.slice(0, count) }) },
+            collection: { records: items, repage: (shown: typeof items) => ({ items: shown }) },
             enrichmentFor: (selected) => ({
               shown: selected.items.length,
               truncated: selected.items.length < 20,

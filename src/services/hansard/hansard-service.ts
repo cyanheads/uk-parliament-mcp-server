@@ -3,13 +3,14 @@
  * @module services/hansard/hansard-service
  */
 import type { z } from '@cyanheads/mcp-ts-core';
-import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import {
   invalidCursor,
   pageFor,
   readCollectionCursor,
 } from '../parliament-http/parliament-cursors.js';
+import { collectionOf } from '../parliament-http/parliament-delivery.js';
 import {
+  contractMismatch,
   getParliamentHttp,
   type ParliamentCall,
   type ParliamentHttpService,
@@ -129,16 +130,15 @@ export class HansardService {
       Object.keys(query),
     );
     if (result.data.Results.length === 0 && cursor.offset < result.data.TotalResultCount)
-      throw validationError(
-        'Hansard returned an empty page before its reported pagination total. Repeat ukparl_search_hansard with the same filters and no cursor or contentCursor to restart pagination; if the inconsistency persists, retry later.',
-        { retryable: false },
+      throw contractMismatch(
+        'Hansard returned an empty page before its reported pagination total.',
       );
     const items = result.data.Results.map(normalize);
-    const repage = (count: number) => ({
+    const collection = collectionOf(items, (shown) => ({
       ...(input.query ? { query: input.query } : {}),
       source: result.source,
-      items: items.slice(0, count),
-      page: pageFor(cursor, count, result.data.TotalResultCount),
+      items: shown,
+      page: pageFor(cursor, shown.length, result.data.TotalResultCount),
       ...(result.data.SearchTerms !== undefined ? { searchTerms: result.data.SearchTerms } : {}),
       ...(result.data.SpokenResultCount !== undefined
         ? { spokenResultCount: result.data.SpokenResultCount }
@@ -152,8 +152,8 @@ export class HansardService {
       ...(result.data.DivisionsResultCount !== undefined
         ? { divisionsResultCount: result.data.DivisionsResultCount }
         : {}),
-    });
-    return { payload: repage(items.length), count: items.length, repage };
+    }));
+    return { payload: collection.repage(items), collection };
   }
 }
 let service: HansardService | undefined;

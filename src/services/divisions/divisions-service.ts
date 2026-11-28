@@ -3,18 +3,19 @@
  * @module services/divisions/divisions-service
  */
 import { z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 import {
   advanceCollectionCursor,
   invalidCursor,
   pageFor,
   readCollectionCursor,
 } from '../parliament-http/parliament-cursors.js';
+import { collectionOf, type DeliveryCollection } from '../parliament-http/parliament-delivery.js';
 import {
   getParliamentHttp,
   type ParliamentCall,
   type ParliamentHttpService,
   type ParliamentQuery,
+  type SideReadOutcome,
 } from '../parliament-http/parliament-http-service.js';
 import type { House, Page, Source } from '../parliament-http/parliament-models.js';
 import {
@@ -45,6 +46,10 @@ interface SelectedDivision {
   unavailableLobbies: Voter['lobby'][];
   voters: Voter[];
 }
+/** A first search page's total from the House count route, or why it is absent. */
+export type DivisionTotal =
+  | { status: 'counted'; total: number }
+  | { status: 'unavailable'; reason: 'busy' | 'failed' | 'late' | 'yielded' | 'disagreed' };
 /** Full typed domain payload before shared delivery. */
 export interface DivisionPayload {
   found?: boolean;
@@ -64,6 +69,31 @@ export interface DivisionPayload {
   source?: Source;
   voters?: Voter[];
 }
+/** One execute call's payload, the collection delivery pages, and a first search page's total. */
+export interface DivisionResult {
+  /** Search and voters pages only. */
+  collection?: DeliveryCollection<DivisionPayload>;
+  payload: DivisionPayload;
+  /** Present when a first search page counted its total. */
+  total?: DivisionTotal;
+}
+/**
+ * Each House's list routes and its one count route, which takes every filter both list routes send:
+ * a member search counts through `memberId` with the same teller flag.
+ */
+const SEARCH_ROUTES = {
+  commons: {
+    search: '/data/divisions.json/search',
+    membervoting: '/data/divisions.json/membervoting',
+    count: '/data/divisions.json/searchTotalResults',
+  },
+  lords: {
+    search: '/data/Divisions/search',
+    membervoting: '/data/Divisions/membervoting',
+    count: '/data/Divisions/searchTotalResults',
+  },
+} as const;
+const CountSchema = z.number().int().nonnegative();
 const commonsTreatment =
   'Official Commons AyeCount and NoCount exclude tellers and are preserved as published. Teller identities and roster-derived non-teller counts are separate; no absent member is inferred to have abstained.';
 const lordsTreatment =
@@ -256,6 +286,72 @@ function normalizeLords(
     },
   };
 }
+/** Commons search summaries; a member search reads that member's voting wrapper around each one. */
+function commonsSearchRows(memberId: string | undefined) {
+  return memberId
+    ? z
+        .array(CommonsMemberVoteSchema.refine((row) => String(row.MemberId) === memberId))
+        .transform((rows) =>
+          rows.map(
+            (row): Division => ({
+              ...normalizeCommons(row.PublishedDivision, false).record,
+              memberVote: {
+                memberId: String(row.MemberId),
+                lobby: row.MemberVotedAye ? 'aye' : 'no',
+                wasTeller: row.MemberWasTeller,
+              },
+            }),
+          ),
+        )
+    : z
+        .array(CommonsDivisionSchema)
+        .transform((rows) => rows.map((raw) => normalizeCommons(raw, false).record));
+}
+/** Lords search summaries; a member search reads that member's voting wrapper around each one. */
+function lordsSearchRows(memberId: string | undefined) {
+  return memberId
+    ? z
+        .array(LordsMemberVoteSchema.refine((row) => String(row.memberId) === memberId))
+        .transform((rows) =>
+          rows.map(
+            (row): Division => ({
+              ...normalizeLords(row.publishedDivision, false).record,
+              memberVote: {
+                memberId: String(row.memberId),
+                lobby: row.memberWasContent ? 'content' : 'not_content',
+                wasTeller: row.memberWasTeller,
+              },
+            }),
+          ),
+        )
+    : z
+        .array(LordsDivisionSchema)
+        .transform((rows) => rows.map((raw) => normalizeLords(raw, false).record));
+}
+/**
+ * A first page's count is reported only when it agrees with the rows the page read, one past the
+ * limit: a full read means at least that many match, a short read means exactly that many.
+ */
+function divisionTotal(
+  outcome: SideReadOutcome<number>,
+  rowsRead: number,
+  limit: number,
+): DivisionTotal {
+  switch (outcome.status) {
+    case 'ok':
+      return (rowsRead > limit ? outcome.data >= rowsRead : outcome.data === rowsRead)
+        ? { status: 'counted', total: outcome.data }
+        : { status: 'unavailable', reason: 'disagreed' };
+    case 'skipped':
+      return { status: 'unavailable', reason: 'busy' };
+    case 'failed':
+      return { status: 'unavailable', reason: 'failed' };
+    case 'aborted':
+      return { status: 'unavailable', reason: 'late' };
+    case 'yielded':
+      return { status: 'unavailable', reason: 'yielded' };
+  }
+}
 
 /** Stateless source service; transport owns initialization, deadlines, retries and teardown. */
 export class DivisionsService {
@@ -264,8 +360,15 @@ export class DivisionsService {
     this.http = http;
   }
 
-  /** Fetch one selected source only; a true 404 becomes a typed not-found payload. */
-  async execute(input: DivisionSelection, call: ParliamentCall) {
+  /**
+   * Fetch one selected source only; a true 404 becomes a typed not-found payload. `countTotal` asks a
+   * first search page (no collection cursor) for its total beside the page; other modes ignore it.
+   */
+  async execute(
+    input: DivisionSelection,
+    call: ParliamentCall,
+    { countTotal = false }: { countTotal?: boolean } = {},
+  ): Promise<DivisionResult> {
     const { cursor: _cursor, ...selection } = input;
     const { limit: _limit, ...filters } = selection;
     const api = input.house === 'commons' ? 'commons_votes' : 'lords_votes';
@@ -275,134 +378,109 @@ export class DivisionsService {
     const cursor = readCollectionCursor(input.cursor, binding);
     let source: Source;
     if (input.mode === 'search') {
-      let records: Division[];
-      if (input.house === 'commons') {
-        const query: ParliamentQuery = {
-          'queryParameters.searchTerm': input.query,
-          'queryParameters.memberId': input.memberId,
-          'queryParameters.includeWhenMemberWasTeller': input.memberId ? true : undefined,
-          'queryParameters.startDate': input.startDate,
-          'queryParameters.endDate': input.endDate,
-          'queryParameters.skip': cursor.offset,
-          'queryParameters.take': input.limit + 1,
-        };
-        const response = await this.http.get(
-          call,
-          api,
-          input.memberId ? '/data/divisions.json/membervoting' : '/data/divisions.json/search',
-          input.memberId
-            ? z
-                .array(
-                  CommonsMemberVoteSchema.refine((row) => String(row.MemberId) === input.memberId),
-                )
-                .transform((rows) =>
-                  rows.map((row) => ({
-                    raw: row.PublishedDivision,
-                    memberVote: {
-                      memberId: String(row.MemberId),
-                      lobby: row.MemberVotedAye ? ('aye' as const) : ('no' as const),
-                      wasTeller: row.MemberWasTeller,
-                    },
-                  })),
-                )
-            : z
-                .array(CommonsDivisionSchema)
-                .transform((rows) => rows.map((raw) => ({ raw, memberVote: undefined }))),
-          query,
-          Object.keys(query),
-        );
-        source = response.source;
-        records = response.data.map(({ raw, memberVote }) => ({
-          ...normalizeCommons(raw, false).record,
-          ...(memberVote ? { memberVote } : {}),
-        }));
-      } else {
-        const query: ParliamentQuery = {
-          SearchTerm: input.query,
-          MemberId: input.memberId,
-          IncludeWhenMemberWasTeller: input.memberId ? true : undefined,
-          StartDate: input.startDate,
-          EndDate: input.endDate,
-          skip: cursor.offset,
-          take: input.limit + 1,
-        };
-        const response = await this.http.get(
-          call,
-          api,
-          input.memberId ? '/data/Divisions/membervoting' : '/data/Divisions/search',
-          input.memberId
-            ? z
-                .array(
-                  LordsMemberVoteSchema.refine((row) => String(row.memberId) === input.memberId),
-                )
-                .transform((rows) =>
-                  rows.map((row) => ({
-                    raw: row.publishedDivision,
-                    memberVote: {
-                      memberId: String(row.memberId),
-                      lobby: row.memberWasContent ? ('content' as const) : ('not_content' as const),
-                      wasTeller: row.memberWasTeller,
-                    },
-                  })),
-                )
-            : z
-                .array(LordsDivisionSchema)
-                .transform((rows) => rows.map((raw) => ({ raw, memberVote: undefined }))),
-          query,
-          Object.keys(query),
-        );
-        source = response.source;
-        records = response.data.map(({ raw, memberVote }) => ({
-          ...normalizeLords(raw, false).record,
-          ...(memberVote ? { memberVote } : {}),
-        }));
-      }
-      const repage = (count: number): DivisionPayload => ({
-        ...base,
-        source,
-        items: records.slice(0, count),
-        page: {
-          returned: count,
-          hasMore: records.length > count,
-          ...(records.length > count ? { nextCursor: advanceCollectionCursor(cursor, count) } : {}),
-        },
-      });
-      const count = Math.min(records.length, input.limit);
-      return { payload: repage(count), count, repage };
+      const commons = input.house === 'commons';
+      const routes = SEARCH_ROUTES[input.house];
+      const filterQuery: ParliamentQuery = commons
+        ? {
+            'queryParameters.searchTerm': input.query,
+            'queryParameters.memberId': input.memberId,
+            'queryParameters.includeWhenMemberWasTeller': input.memberId ? true : undefined,
+            'queryParameters.startDate': input.startDate,
+            'queryParameters.endDate': input.endDate,
+          }
+        : {
+            SearchTerm: input.query,
+            MemberId: input.memberId,
+            IncludeWhenMemberWasTeller: input.memberId ? true : undefined,
+            StartDate: input.startDate,
+            EndDate: input.endDate,
+          };
+      const query: ParliamentQuery = {
+        ...filterQuery,
+        [commons ? 'queryParameters.skip' : 'skip']: cursor.offset,
+        [commons ? 'queryParameters.take' : 'take']: input.limit + 1,
+      };
+      const page = this.http.get(
+        call,
+        api,
+        input.memberId ? routes.membervoting : routes.search,
+        commons ? commonsSearchRows(input.memberId) : lordsSearchRows(input.memberId),
+        query,
+        Object.keys(query),
+      );
+      // Asked for after the page request, so the page holds its origin slot before the count looks for one.
+      await using count =
+        countTotal && input.cursor === undefined
+          ? this.http.sideRead(
+              call,
+              api,
+              routes.count,
+              CountSchema,
+              filterQuery,
+              Object.keys(filterQuery),
+            )
+          : undefined;
+      const response = await page;
+      const records = response.data;
+      source = response.source;
+      const counted = await count?.settle();
+      // The fetch reads one row past the limit to learn whether more remain.
+      const items = records.slice(0, input.limit);
+      const collection = collectionOf(
+        items,
+        (shown): DivisionPayload => ({
+          ...base,
+          source,
+          items: shown,
+          page: {
+            returned: shown.length,
+            hasMore: records.length > shown.length,
+            ...(records.length > shown.length
+              ? { nextCursor: advanceCollectionCursor(cursor, shown.length) }
+              : {}),
+          },
+        }),
+      );
+      return {
+        payload: collection.repage(items),
+        collection,
+        ...(counted ? { total: divisionTotal(counted, records.length, input.limit) } : {}),
+      };
     }
-    let selected: SelectedDivision;
-    try {
-      if (input.house === 'commons') {
-        const response = await this.http.get(
-          call,
-          api,
-          `/data/division/${input.divisionId}.json`,
-          CommonsDivisionSchema,
-        );
-        selected = normalizeCommons(response.data, true);
-        source = response.source;
-      } else {
-        const response = await this.http.get(
-          call,
-          api,
-          `/data/Divisions/${input.divisionId}`,
-          LordsDivisionSchema,
-        );
-        selected = normalizeLords(response.data, true);
-        source = response.source;
-      }
-    } catch (error) {
-      if (!(error instanceof McpError) || error.code !== JsonRpcErrorCode.NotFound) throw error;
+    // A 404 on the division route is a miss; every other failure keeps its reason.
+    const detail: { selected: SelectedDivision; source: Source } | undefined =
+      input.house === 'commons'
+        ? await this.http
+            .find(call, api, `/data/division/${input.divisionId}.json`, CommonsDivisionSchema)
+            .then(
+              (response) =>
+                response && {
+                  selected: normalizeCommons(response.data, true),
+                  source: response.source,
+                },
+            )
+        : await this.http
+            .find(call, api, `/data/Divisions/${input.divisionId}`, LordsDivisionSchema)
+            .then(
+              (response) =>
+                response && {
+                  selected: normalizeLords(response.data, true),
+                  source: response.source,
+                },
+            );
+    if (!detail) {
       const payload: DivisionPayload = {
         ...base,
         found: false,
         guidance:
           'Search ukparl_search_divisions in the same House to resolve a published divisionId; Commons and Lords division IDs are separate namespaces.',
       };
-      return { payload, count: 0, repage: () => payload };
+      return { payload };
     }
+    const { selected } = detail;
+    source = detail.source;
     const full = { ...base, found: true, record: selected.record, source };
-    if (input.mode === 'detail') return { payload: full, count: 0, repage: () => full };
+    if (input.mode === 'detail') return { payload: full };
     const unavailable = selected.unavailableLobbies.filter(
       (lobby) => !input.lobby || input.lobby === lobby,
     );
@@ -411,7 +489,7 @@ export class DivisionsService {
         ...full,
         guidance: `The selected source omitted a complete roster or teller list for ${unavailable.join(', ')}. Counts remain unknown; repeat detail to inspect source metadata or select an available lobby in voters mode.`,
       };
-      return { payload, count: 0, repage: () => payload };
+      return { payload };
     }
     if (input.mode === 'party_totals') {
       const groups = new Map<string, NonNullable<DivisionPayload['partyTotals']>[number]>();
@@ -426,7 +504,7 @@ export class DivisionsService {
         else group.voterCount++;
       }
       const payload: DivisionPayload = { ...full, partyTotals: [...groups.values()] };
-      return { payload, count: 0, repage: () => payload };
+      return { payload };
     }
     const voters = selected.voters.filter(
       (row) =>
@@ -434,13 +512,16 @@ export class DivisionsService {
         (!input.lobby || row.lobby === input.lobby),
     );
     if (cursor.offset > voters.length) return invalidCursor();
-    const count = Math.min(input.limit, voters.length - cursor.offset);
-    const repage = (shown: number): DivisionPayload => ({
-      ...full,
-      voters: voters.slice(cursor.offset, cursor.offset + shown),
-      page: pageFor(cursor, shown, voters.length),
-    });
-    return { payload: repage(count), count, repage };
+    const records = voters.slice(cursor.offset, cursor.offset + input.limit);
+    const collection = collectionOf(
+      records,
+      (shown): DivisionPayload => ({
+        ...full,
+        voters: shown,
+        page: pageFor(cursor, shown.length, voters.length),
+      }),
+    );
+    return { payload: collection.repage(records), collection };
   }
 }
 /** Create the stateless division service using the initialized shared transport. */

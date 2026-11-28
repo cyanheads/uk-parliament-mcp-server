@@ -2,7 +2,7 @@
 
 **Server:** uk-parliament-mcp-server
 **Version:** 0.2.0
-**Framework:** [@cyanheads/mcp-ts-core](https://www.npmjs.com/package/@cyanheads/mcp-ts-core) `^0.13.22`
+**Framework:** [@cyanheads/mcp-ts-core](https://www.npmjs.com/package/@cyanheads/mcp-ts-core) `^0.13.24`
 **Engines:** Bun ≥1.4.4, Node ≥24.0.0
 **MCP SDK:** `@modelcontextprotocol/server` ^2.4.0
 **Zod:** ^4.6.7
@@ -50,11 +50,11 @@ Tailor suggestions to what's actually missing or stale — don't recite the full
 
 ### Tool boundaries
 
-Read `src/mcp-server/tools/definitions/ukparl-search-bills.tool.ts` for summary discovery and `ukparl-get-member.tool.ts` for section selection. All ten tools are read-only, idempotent, and open-world. No resource or prompt definitions are registered; `resources/list` carries only the published skill, `skill://uk-parliament-guide/SKILL.md`.
+Read `src/mcp-server/tools/definitions/ukparl-search-bills.tool.ts` for summary discovery and `ukparl-get-member.tool.ts` for section selection. All eleven tools are read-only, idempotent, and open-world. No resource or prompt definitions are registered; `resources/list` carries only the published skill, `skill://uk-parliament-guide/SKILL.md`.
 
 - Validate mode/section combinations before I/O; never silently drop an incompatible filter. Resolve filter IDs through `ukparl_lookup_reference`.
 - Start a disposable call with `using call = getParliamentHttp().beginCall(ctx)`; share it across every related request so cancellation and the 45-second deadline cover the entire operation.
-- Pass validated source records to `deliverPayload`, including the actual collection `repage` function, same-selection `contentCursor`, retained provenance, and `enrichmentFor` / `applyEnrichment`. `repage(count)` rebuilds the payload for the first `count` records: exactly one array grows with `count`, and `repage(count - 1)` (0 included) must build, because delivery diffs the two to find the record array.
+- Pass validated source records to `deliverPayload`, including the collection's `records` with its `repage` builder, same-selection `contentCursor`, retained provenance, and `enrichmentFor` / `applyEnrichment`. `repage(shown)` builds the page around a leading run of `records`; delivery calls it once with the run it delivers (every record, those before the first record over 24,000 bytes, or that record alone), so the page is always built from the records it sized.
 - Render through `formatData` and `enrichmentField`. The caller's `limit` sets the page size; only a record whose own JSON passes 24,000 UTF-8 bytes uses `delivery: outline|fragment`, and those replies fit 24,000 bytes. Both MCP surfaces retain the same values, including source HTML and missing/null states.
 
 ### Sources and identifiers
@@ -78,7 +78,7 @@ Keep bill-specific stage occurrences distinct from reference stage IDs, division
 
 Handlers throw — the framework catches, classifies, and formats.
 
-**Recommended: typed error contract.** Declare `errors: [{ reason, code, when, recovery, retryable?, severity?, thrownBy? }]` on `tool()` / `resource()` to receive `ctx.fail(reason, …)` typed against the reason union. TypeScript catches typos at compile time, `data.reason` is auto-populated for observability, linter enforces conformance against the handler body. `recovery` is required (≥ 5 words, lint-validated) — the single source of truth for the agent's next move. The framework puts it on the wire whenever a failure carrying that `reason` arrives without a hint — a bare `ctx.fail('reason')` or a service throw with `data: { reason }` — as `data.recovery.hint`, mirrored into `content[]` text unless the message already contains it verbatim; override with an explicit `{ recovery: { hint: '...' } }` when dynamic runtime context matters. Every error envelope also carries `data.requestId`, the id the server's log records for that call carry, and `content[]` closes with `(reason … · request <id>)`. Mark an entry the service layer throws with `thrownBy: 'service'` so `error-contract-unthrown` skips it — lint-only metadata, nothing at runtime reads it. Baseline codes (`InternalError`, `ServiceUnavailable`, `Timeout`, `ValidationError`, `SerializationError`, `RequestCancelled`) bubble freely and don't need declaring.
+**Recommended: typed error contract.** Declare `errors: [{ reason, code, when, recovery, retryable?, severity?, thrownBy? }]` on `tool()` / `resource()` to receive `ctx.fail(reason, …)` typed against the reason union. TypeScript catches typos at compile time, `data.reason` is auto-populated for observability, linter enforces conformance against the handler body. `recovery` is required (≥ 5 words, lint-validated) — the single source of truth for the agent's next move. The framework puts it on the wire whenever a failure carrying that `reason` arrives without a hint — a bare `ctx.fail('reason')` or a service throw with `data: { reason }` — as `data.recovery.hint`, mirrored into `content[]` text unless the message already contains it verbatim; override with an explicit `{ recovery: { hint: '...' } }` when dynamic runtime context matters. A declared `retryable` reaches the same failures the same way, as `data.retryable`, unless the throw sets its own. Every error envelope also carries `data.requestId`, the id the server's log records for that call carry, and `content[]` closes with `(reason … · request <id>)`. Mark an entry the service layer throws with `thrownBy: 'service'` so `error-contract-unthrown` skips it — lint-only metadata, nothing at runtime reads it. Baseline codes (`InternalError`, `ServiceUnavailable`, `Timeout`, `ValidationError`, `SerializationError`, `RequestCancelled`) bubble freely and don't need declaring.
 
 ```ts
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
@@ -110,7 +110,7 @@ throw new Error('Item not found');           // → NotFound
 throw new Error('Invalid query format');     // → ValidationError
 
 // McpError — when no factory exists for the code
-import { McpError, JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 throw new McpError(JsonRpcErrorCode.InitializationFailed, 'Connection failed', { pool: 'primary' });
 ```
 
@@ -122,13 +122,14 @@ See framework CLAUDE.md and the `api-errors` skill for the full auto-classificat
 
 ```text
 src/
-  index.ts                             # Ten tools and the published skills; stateless HTTP default
+  index.ts                             # Eleven tools and the published skills; stateless HTTP default
   mcp-server/tools/definitions/         # ukparl-*.tool.ts
   services/
     parliament-http/                   # Fixed origins, queues, cursors, delivery, answering-body check
     bills/                             # Bills and scrutiny records
     members/                           # Member metadata and histories
-    divisions/                         # House-scoped votes and rosters
+    constituencies/                    # Constituency search, seat history, election results
+    divisions/                         # House-scoped votes and rosters, official search count
     hansard/                           # Spoken contributions and coverage
     questions/                         # Written questions and answers
     statements/                        # Written ministerial statements
@@ -282,7 +283,7 @@ Publish to npm, the MCP Registry, GitHub Releases with the `.mcpb`, and GHCR wit
 ```ts
 // Framework — z is re-exported, no separate zod import needed
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { McpError, JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 
 // Server's own code — via path alias
 import { getParliamentHttp } from '@/services/parliament-http/parliament-http-service.js';
@@ -301,7 +302,7 @@ import { getParliamentHttp } from '@/services/parliament-http/parliament-http-se
 - [ ] If wrapping external API: raw/domain/output schemas reviewed against real upstream sparsity/nullability before finalizing required vs optional fields
 - [ ] If wrapping external API: normalization and `format()` preserve uncertainty; do not fabricate facts from missing upstream data
 - [ ] If wrapping external API: tests include at least one sparse payload case with omitted upstream fields
-- [ ] Registered directly in the `createApp()` tools array; ten tools, no resources or prompts
+- [ ] Registered directly in the `createApp()` tools array; eleven tools, no resources or prompts
 - [ ] Tests use `createMockContext()` from `@cyanheads/mcp-ts-core/testing`
 - [ ] Root `plugin.json` and `mcp.json` populated for Agent Plugins 1.0.0: manifest metadata from `package.json`, unscoped name, one stdio server using `npx -y <full package name>`, and only the fixed `env` shared with `.codex-plugin/mcp.json`. Keep the Codex overlay's `mcpServers` pointer so it forwards any declared `env_vars`.
 - [ ] `.codex-plugin/plugin.json` populated — `name`, `version`, `description`, `repository`, `license` from `package.json`; `interface.displayName` = the unscoped repo name (never the npm scope — `lint:packaging` enforces this); `interface.shortDescription` from `package.json` description

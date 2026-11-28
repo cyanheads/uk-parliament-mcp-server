@@ -56,8 +56,31 @@ describe('ukparl_search_members', () => {
     }));
     const result = await runToolContract(ukparlSearchMembers, {});
     expect(result.isError).toBe(true);
-    expect(result.structuredContent).toMatchObject({ error: { code: -32007 } });
+    expect(result.structuredContent).toMatchObject({
+      // -32000 ServiceUnavailable
+      error: { code: -32000, data: { reason: 'upstream_contract_mismatch', retryable: false } },
+    });
     expect(text(result)).toContain('Parliament JSON did not match');
+  });
+  it.each([
+    ['a null member record', () => page([null])],
+    ['no records before the reported collection end', () => page([], 3)],
+  ])('fails %s as upstream_contract_mismatch with exact-tool recovery', async (_name, body) => {
+    installMembers(body);
+    const result = await runToolContract(ukparlSearchMembers, {});
+    const hint = ukparlSearchMembers.errors?.find(
+      (entry) => entry.reason === 'upstream_contract_mismatch',
+    )?.recovery;
+    expect(hint).toContain('ukparl_search_members');
+    expect(result.structuredContent).toMatchObject({
+      // -32000 ServiceUnavailable
+      error: {
+        code: -32000,
+        data: { reason: 'upstream_contract_mismatch', retryable: false, recovery: { hint } },
+      },
+    });
+    expect(text(result)).toContain(`Recovery: ${hint}`);
+    expect(text(result)).toContain('(reason upstream_contract_mismatch · not retryable)');
   });
   it('renders queue saturation with exact-tool recovery on both surfaces', async () => {
     await withFullMembersQueue(async () => {
@@ -184,6 +207,69 @@ describe('ukparl_search_members', () => {
     expect(text(result)).toContain(message);
     expect(requests).toEqual([]);
   });
+  it.each([
+    [{ constituency: ' Bath ' }, { Location: 'Bath' }],
+    [{ constituency: 'region:Somerset', currentOnly: false }, { Location: 'region:Somerset' }],
+    [
+      { constituency: 'BA1 1AA', currentOnly: true },
+      { Location: 'BA1 1AA', IsCurrentMember: 'true' },
+    ],
+  ])(
+    'sends constituency %j to Location verbatim and IsCurrentMember only for true',
+    async (input, params) => {
+      const requests = installMembers(() => page([member()]));
+      const result = await runToolContract(ukparlSearchMembers, input);
+      expect(result.isError).not.toBe(true);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.pathname).toBe('/api/Members/Search');
+      expect(Object.fromEntries(requests[0]!.searchParams)).toEqual({
+        ...params,
+        skip: '0',
+        take: '10',
+      });
+    },
+  );
+  it.each([
+    [{ constituency: 'Bath' }, true],
+    [{ constituency: 'Bath', currentOnly: true }, true],
+    [{}, false],
+    [{ name: 'Howlett' }, false],
+  ])('states the latest-seat constituency match only for %j', async (input, latestSeat) => {
+    installMembers(() => page([member()]));
+    const result = await runToolContract(ukparlSearchMembers, input);
+    expect(result.isError).not.toBe(true);
+    const notice = String(Reflect.get(result.structuredContent!, 'notice'));
+    for (const surface of [notice, text(result)])
+      if (latestSeat)
+        for (const term of [
+          "each member's latest seat",
+          'ukparl_get_constituency mode=representations',
+        ])
+          expect(surface).toContain(term);
+      else
+        for (const term of ['latest seat', 'ukparl_get_constituency'])
+          expect(surface).not.toContain(term);
+  });
+  it.each([
+    [{}, false],
+    [{ currentOnly: false, constituency: 'Wansdyke' }, false],
+    [{ currentOnly: true }, true],
+  ])(
+    'zero-hit guidance for %j suggests currentOnly=false only after currentOnly=true: %s',
+    async (input, suggested) => {
+      installMembers(() => page([]));
+      const result = await runToolContract(ukparlSearchMembers, input);
+      expect(result.isError).not.toBe(true);
+      for (const guidance of [
+        Reflect.get(result.structuredContent!, 'guidance'),
+        renderedPayload(text(result)).guidance,
+      ]) {
+        expect(guidance).toContain('No members matched. Repeat ukparl_search_members');
+        if (suggested) expect(guidance).toContain('currentOnly=false');
+        else expect(guidance).not.toContain('currentOnly');
+      }
+    },
+  );
   it('discloses empty results and overcap limits, without adding current status', async () => {
     const requests = installMembers(() => page([]));
     const result = await runToolContract(ukparlSearchMembers, { limit: 1000 });

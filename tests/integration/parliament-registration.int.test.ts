@@ -49,7 +49,7 @@ function repeatedObjectSchemas(schema: unknown, minBytes: number): string[] {
   return [...paths.values()].filter((found) => found.length > 1).map((found) => found.join(' = '));
 }
 
-it('advertises exactly ten read-only Parliament tools and actionable instructions over MCP stdio', async () => {
+it('advertises exactly eleven read-only Parliament tools and actionable instructions over MCP stdio', async () => {
   const child = spawn('bun', ['run', 'src/index.ts'], {
     cwd: new URL('../../', import.meta.url),
     env: {
@@ -147,7 +147,7 @@ it('advertises exactly ten read-only Parliament tools and actionable instruction
     );
     const { result: rawListing, raw: listingReply } = await request('tools/list', {});
     // Every client loads this reply before its first call; measure it as the wire carried it.
-    expect(Buffer.byteLength(listingReply)).toBeLessThanOrEqual(280_000);
+    expect(Buffer.byteLength(listingReply)).toBeLessThanOrEqual(300_000);
     const listing = z
       .object({
         tools: z.array(
@@ -165,6 +165,7 @@ it('advertises exactly ten read-only Parliament tools and actionable instruction
     expect(listing.tools.map((tool) => tool.name).sort()).toEqual([
       'ukparl_get_bill',
       'ukparl_get_committee',
+      'ukparl_get_constituency',
       'ukparl_get_member',
       'ukparl_lookup_reference',
       'ukparl_search_bills',
@@ -190,6 +191,9 @@ it('advertises exactly ten read-only Parliament tools and actionable instruction
     expect(Buffer.byteLength(JSON.stringify(entry('ukparl_get_committee')))).toBeLessThanOrEqual(
       64_000,
     );
+    const constituency = entry('ukparl_get_constituency');
+    expect(constituency).toHaveProperty('outputSchema');
+    expect(Buffer.byteLength(JSON.stringify(constituency))).toBeLessThanOrEqual(22_000);
     // A schema reused at several paths is emitted once under $defs and referenced from each.
     for (const tool of entries)
       expect({ tool: tool.name, repeated: repeatedObjectSchemas(tool.outputSchema, 400) }).toEqual({

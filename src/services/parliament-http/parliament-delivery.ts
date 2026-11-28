@@ -171,16 +171,32 @@ function renderEnrichment(values: object): string {
     .map(([key, value]) => enrichmentField(key)(value))
     .join('\n')}`;
 }
+/**
+ * A page's whole records and the builder of the page around a leading run of them. `repage` is a
+ * method so a builder typed for its own records is accepted; it only receives prefixes of `records`.
+ */
+export interface DeliveryCollection<T extends object> {
+  records: readonly unknown[];
+  repage(shown: unknown[]): T;
+}
+/** Pair a page's records with its page builder; `shown` is typed from `records`, so callers need no annotation. */
+export function collectionOf<R, T extends object>(
+  records: readonly R[],
+  repage: (shown: R[]) => T,
+): DeliveryCollection<T> {
+  return { records, repage };
+}
 /** Delivery dependencies supplied by each tool, including its complete enrichment trailer. */
 export interface DeliveryOptions<T extends object, E extends object = object> {
   /** Apply exactly the measured values once; do not append late total/truncation metadata. */
   applyEnrichment?: ((values: E) => void) | undefined;
   /**
-   * Rebuild the domain page/cursor for the first `count` whole records. Exactly one array (the
-   * records) may grow with `count`; delivery calls `repage(count - 1)` to locate it, so zero must
-   * build, but an empty page is never selected.
+   * Delivery builds the page once, from the run it delivers: every record, the records before the
+   * first one whose own JSON passes 24,000 bytes, or that record alone when it leads. A content
+   * cursor minted for a shorter run rebuilds each shorter prefix until one matches. With empty
+   * `records` the first argument is the page, sized as a single payload.
    */
-  collection?: { count: number; repage: (count: number) => T } | undefined;
+  collection?: DeliveryCollection<T> | undefined;
   contentCursor?: string | undefined;
   enrichment?: E | undefined;
   /** Pure computation of all final enriched values for this actual selected whole-item page. */
@@ -256,22 +272,6 @@ function safeEnd(text: string, start: number, proposed: number): number {
     end--;
   return end;
 }
-/** Collect arrays one element longer than at the previous count; an array absent there had none. */
-function grownArrays(current: unknown, previous: unknown, found: unknown[][]): void {
-  if (Array.isArray(current)) {
-    const before = previous === undefined ? [] : previous;
-    if (Array.isArray(before) && current.length === before.length + 1) found.push(current);
-    return;
-  }
-  if (current === null || typeof current !== 'object') return;
-  if (previous === null || typeof previous !== 'object' || Array.isArray(previous)) return;
-  for (const [key, child] of Object.entries(current))
-    grownArrays(
-      child,
-      Object.hasOwn(previous, key) ? Reflect.get(previous, key) : undefined,
-      found,
-    );
-}
 /**
  * Select whole records up to the first oversized one; an oversized leading record or single
  * payload is delivered as a lossless recursive outline instead.
@@ -282,17 +282,11 @@ export function deliverPayload<T extends object, E extends object = object>(
 ): (T & { delivery: 'full' }) | ContentDelivery {
   let payload = initialPayload;
   let oversized: boolean;
-  if (options.collection && options.collection.count > 0) {
-    const { count, repage } = options.collection;
-    const page = repage(count);
-    const found: unknown[][] = [];
-    grownArrays(page, repage(count - 1), found);
-    const records = found.length === 1 ? found[0] : undefined;
-    if (records?.length !== count)
-      throw internalError('A collection repage must grow exactly one record array per count.');
+  if (options.collection?.records.length) {
+    const { records, repage } = options.collection;
     const first = records.findIndex((record) => jsonBytes(record) > RECORD_LIMIT_BYTES);
     // A page stops before an oversized record; one that leads the page is served alone.
-    payload = first === -1 ? page : repage(Math.max(first, 1));
+    payload = repage(records.slice(0, first === -1 ? records.length : Math.max(first, 1)));
     oversized = first === 0;
   } else {
     // A continuation reads only its subtree; sizing the whole payload again would serialize all of it.
@@ -314,8 +308,9 @@ export function deliverPayload<T extends object, E extends object = object>(
   if (cursor.binding !== binding) return invalidCursor();
   if (cursor.revision !== revision && options.collection) {
     // A content cursor minted for a shorter prefix of this collection resumes against that prefix.
-    for (let count = 1; count <= options.collection.count; count++) {
-      const previous = options.collection.repage(count);
+    const { records, repage } = options.collection;
+    for (let count = 1; count <= records.length; count++) {
+      const previous = repage(records.slice(0, count));
       const previousRevision = digest(previous, true);
       if (previousRevision !== cursor.revision) continue;
       payload = previous;

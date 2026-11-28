@@ -1029,7 +1029,7 @@ describe('ukparl_get_committee', () => {
     expect(requests.filter((url) => url.pathname.endsWith('/Document/Html'))).toHaveLength(3);
   });
 
-  it('fails a malformed document envelope as a validation error on both surfaces', async () => {
+  it('fails a malformed document envelope as a contract mismatch on both surfaces', async () => {
     const requests = installCommittees((url) =>
       url.pathname.endsWith('/Document/Html')
         ? documentEnvelope('', 'not base64!')
@@ -1043,7 +1043,10 @@ describe('ukparl_get_committee', () => {
     expect(result.isError).toBe(true);
     expect(result.structuredContent).not.toHaveProperty('found');
     expect(result.structuredContent).toMatchObject({
-      error: { code: JsonRpcErrorCode.ValidationError, data: { retryable: false } },
+      error: {
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        data: { reason: 'upstream_contract_mismatch', retryable: false },
+      },
     });
     expect(text(result)).toContain('not canonical base64');
     expect(requests).toHaveLength(2);
@@ -1567,7 +1570,7 @@ describe('ukparl_get_committee', () => {
         data: {
           reason: 'invalid_cursor',
           recovery: {
-            hint: 'Repeat the same tool with unchanged filters and no cursor or contentCursor to restart.',
+            hint: 'Repeat ukparl_get_committee with unchanged filters and no cursor or contentCursor to restart.',
           },
         },
       },
@@ -1580,7 +1583,7 @@ describe('ukparl_get_committee', () => {
         data: {
           reason: 'source_changed',
           recovery: {
-            hint: 'Repeat the same tool with original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
+            hint: 'Repeat ukparl_get_committee with original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
           },
         },
       },
@@ -1618,13 +1621,22 @@ describe('ukparl_get_committee', () => {
   });
 
   it('rejects source page contradictions rather than rendering a complete empty match', async () => {
+    const hint = ukparlGetCommittee.errors?.find(
+      (entry) => entry.reason === 'upstream_contract_mismatch',
+    )?.recovery;
+    expect(hint).toContain('ukparl_get_committee');
     for (const raw of [page([], 1), page([{ id: 1 }, { id: 2 }], 2)]) {
       const requests = installCommittees(() => raw);
       const result = await runToolContract(ukparlGetCommittee, { limit: 1 });
       expect(result.isError).toBe(true);
       expect(result.structuredContent).toMatchObject({
-        error: { code: JsonRpcErrorCode.ValidationError },
+        error: {
+          code: JsonRpcErrorCode.ServiceUnavailable,
+          data: { reason: 'upstream_contract_mismatch', retryable: false, recovery: { hint } },
+        },
       });
+      expect(text(result)).toContain(`Recovery: ${hint}`);
+      expect(text(result)).toContain('(reason upstream_contract_mismatch · not retryable)');
       expect(requests).toHaveLength(1);
       disposeParliamentHttp();
     }

@@ -3,7 +3,7 @@
  * @module mcp-server/tools/definitions/ukparl-get-member.tool
  */
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import {
   BiographyCategorySchema,
   BiographyPeriodSchema,
@@ -25,6 +25,7 @@ import {
   readCollectionCursor,
 } from '@/services/parliament-http/parliament-cursors.js';
 import {
+  collectionOf,
   DeliveryShape,
   deliverPayload,
   enrichmentField,
@@ -164,7 +165,7 @@ interface Payload {
 /** Retrieve exactly one member subsection with complete, independently paged source data. */
 export const ukparlGetMember = tool('ukparl_get_member', {
   description:
-    'Retrieve a member profile, roles, committee seats, official contact information, registered interests or recorded voting history. Roles without category lists available biography categories; select category to page whole periods. Interests and voting require an explicit House. Committee person IDs differ from member IDs. Voting uses native 20-row pages and reports recorded lobby and teller facts, without lifetime participation metrics. Follow collection cursors with unchanged selectors; use contentCursor to reconstruct oversized records.',
+    'Retrieve a member profile, roles, committee seats, official contact information, registered interests or recorded voting history. Roles without category lists available biography categories; select category to page whole periods; a representations or electionsContested value.id is a constituencyId for ukparl_get_constituency. Interests and voting require an explicit House. Committee person IDs differ from member IDs. Voting uses native 20-row pages and reports recorded lobby and teller facts, without lifetime participation metrics. Follow collection cursors with unchanged selectors; use contentCursor to reconstruct oversized records.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     memberId: IdSchema.describe('Members API decimal identifier from ukparl_search_members.'),
@@ -268,7 +269,7 @@ export const ukparlGetMember = tool('ukparl_get_member', {
       reason: 'http_invalid_params',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'The official API returned HTTP 400 for this request.',
+      when: 'The official API returned HTTP 400 or 422 for this request.',
       recovery:
         'Check the selected identifiers and filters, then repeat ukparl_get_member with valid arguments.',
       retryable: false,
@@ -357,6 +358,57 @@ export const ukparlGetMember = tool('ukparl_get_member', {
       recovery:
         'Repeat ukparl_get_member with the same memberId, section and cursor after a short wait; report a server error that persists.',
     },
+    {
+      reason: 'http_route_missing',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 404 for a list, reference or section route.',
+      recovery:
+        'Repeat ukparl_get_member later with the same selectors; report the missing official API route if HTTP 404 persists.',
+      retryable: false,
+    },
+    {
+      reason: 'http_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 408 or 425.',
+      recovery: 'Wait briefly, then repeat ukparl_get_member with the same selectors.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_html',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned an HTML page instead of JSON.',
+      recovery:
+        'Repeat ukparl_get_member in a few minutes with the same selectors; the source served a web page, not data.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_not_json',
+      code: JsonRpcErrorCode.SerializationError,
+      thrownBy: 'service',
+      when: 'The official API returned a body that is not JSON.',
+      recovery:
+        'Repeat ukparl_get_member later with the same selectors; report the source if its body stays unreadable.',
+    },
+    {
+      reason: 'upstream_contract_mismatch',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'Official API data failed its expected shape or contradicted its own totals.',
+      recovery:
+        'Repeat ukparl_get_member with the same selectors and no cursor or contentCursor; report the source change if the mismatch persists.',
+      retryable: false,
+    },
+    {
+      reason: 'network_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The network connection to the official API failed.',
+      recovery: 'Repeat ukparl_get_member after a short wait with the same selectors.',
+      retryable: true,
+    },
   ],
   async handler(input, ctx) {
     const voting = input.section === 'voting';
@@ -380,8 +432,7 @@ export const ukparlGetMember = tool('ukparl_get_member', {
     };
     ctx.enrich(enrichment);
     const needsHouse = input.section === 'interests' || voting;
-    const collection =
-      input.section !== 'profile' && !(input.section === 'roles' && !input.category);
+    const paged = input.section !== 'profile' && !(input.section === 'roles' && !input.category);
     const conflicts: string[] = [];
     if (needsHouse && !input.house)
       conflicts.push(`section=${input.section} requires house=commons or house=lords.`);
@@ -393,7 +444,7 @@ export const ukparlGetMember = tool('ukparl_get_member', {
       conflicts.push(
         `category is unsupported for section=${input.section}; omit category or select roles.`,
       );
-    if (!collection && input.cursor)
+    if (!paged && input.cursor)
       conflicts.push(
         input.section === 'roles'
           ? 'cursor is unsupported for section=roles without category; select a category or omit cursor.'
@@ -509,7 +560,11 @@ export const ukparlGetMember = tool('ukparl_get_member', {
           'Use divisionId with this explicit House in ukparl_search_divisions mode=detail or voters. Neither lobby flag alone establishes abstention.';
         total = result.data.totalResults;
         rows = (result.data.items ?? []).slice(cursor.offset % VOTING_PAGE_SIZE).map((item) => {
-          if (!item.value) throw validationError('Members voting supplied a null vote record.');
+          if (!item.value)
+            throw ctx.fail(
+              'upstream_contract_mismatch',
+              'Members voting supplied a null vote record.',
+            );
           return {
             kind: 'vote',
             divisionId: String(item.value.id),
@@ -518,7 +573,8 @@ export const ukparlGetMember = tool('ukparl_get_member', {
           };
         });
         if (rows.length === 0 && cursor.offset < total)
-          throw validationError(
+          throw ctx.fail(
+            'upstream_contract_mismatch',
             'Members voting supplied no records before its reported collection end.',
           );
       } else if (input.section === 'committee_seats') {
@@ -529,7 +585,8 @@ export const ukparlGetMember = tool('ukparl_get_member', {
             (member) => member.memberInfo && member.memberInfo.mnisId !== Number(input.memberId),
           )
         )
-          throw validationError(
+          throw ctx.fail(
+            'upstream_contract_mismatch',
             'Committee memberships supplied an inconsistent MNIS member identifier.',
           );
         payload.membershipContexts = result.data.map(({ committees, ...member }) => ({
@@ -552,28 +609,34 @@ export const ukparlGetMember = tool('ukparl_get_member', {
       }
     }
     const collectionLength = availableRowCount ?? total;
-    const repage = (count: number): Payload => ({
-      ...payload,
-      ...(total !== undefined ? { totalCount: total } : {}),
-      ...(rows
-        ? {
-            items: rows.slice(0, count),
-            page: {
-              returned: count,
-              ...(total !== undefined ? { total } : {}),
-              hasMore: collectionLength !== undefined && cursor.offset + count < collectionLength,
-              ...(collectionLength !== undefined && cursor.offset + count < collectionLength
-                ? { nextCursor: advanceCollectionCursor(cursor, count) }
-                : {}),
-            },
-          }
-        : {}),
-    });
-    return deliverPayload(repage(rows?.length ?? 0), {
+    const records = rows ?? [];
+    const collection = collectionOf(
+      records,
+      (shown): Payload => ({
+        ...payload,
+        ...(total !== undefined ? { totalCount: total } : {}),
+        ...(rows
+          ? {
+              items: shown,
+              page: {
+                returned: shown.length,
+                ...(total !== undefined ? { total } : {}),
+                hasMore:
+                  collectionLength !== undefined && cursor.offset + shown.length < collectionLength,
+                ...(collectionLength !== undefined &&
+                cursor.offset + shown.length < collectionLength
+                  ? { nextCursor: advanceCollectionCursor(cursor, shown.length) }
+                  : {}),
+              },
+            }
+          : {}),
+      }),
+    );
+    return deliverPayload(collection.repage(records), {
       tool: 'ukparl_get_member',
       selection,
       contentCursor: input.contentCursor,
-      ...(rows ? { collection: { count: rows.length, repage } } : {}),
+      collection,
       enrichmentFor: (selected) => ({
         ...enrichment,
         ...(selected.page

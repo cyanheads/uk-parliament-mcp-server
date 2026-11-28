@@ -2,7 +2,6 @@
  * @fileoverview Independent reconstruction of bounded Parliament content pages.
  * @module tests/services/parliament-http/parliament-delivery.test
  */
-import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ContentCursorSchema,
@@ -22,18 +21,21 @@ const selection = { memberId: '42', section: 'interests', limit: 20 };
 const enrichment = { applied: selection, notice: 'Contains Parliamentary information.' };
 const options = { tool: 'ukparl_get_member', selection, enrichment };
 
-/** Whole-record pages over `rows` from `offset`, continuing after the emitted count. */
-function pageOver<R>(rows: R[], offset = 0) {
-  return (count: number) => {
-    const end = offset + count;
-    return {
-      items: rows.slice(offset, end),
-      page: {
-        returned: count,
-        hasMore: end < rows.length,
-        ...(end < rows.length ? { nextCursor: `offset-${end}` } : {}),
-      },
-    };
+/** `count` whole records of `rows` from `offset`; a page continues after the records it shows. */
+function collectionOver<R>(rows: R[], count: number, offset = 0) {
+  return {
+    records: rows.slice(offset, offset + count),
+    repage: (shown: R[]) => {
+      const end = offset + shown.length;
+      return {
+        items: shown,
+        page: {
+          returned: shown.length,
+          hasMore: end < rows.length,
+          ...(end < rows.length ? { nextCursor: `offset-${end}` } : {}),
+        },
+      };
+    },
   };
 }
 
@@ -142,7 +144,7 @@ describe('lossless content delivery', () => {
     expect(
       reconstruct(payload, contentCursor, {
         ...options,
-        collection: { count: 2, repage: (count) => ({ items: items.slice(0, count) }) },
+        collection: { records: items, repage: (shown: typeof items) => ({ items: shown }) },
       }),
     ).toEqual([items[0]]);
   });
@@ -154,16 +156,17 @@ describe('lossless content delivery', () => {
       id: `c${id}`,
       text: `${id}:${'é'.repeat(6000)}`,
     }));
-    const repage = (count: number) => ({
-      items: items.slice(0, count),
-      page: { returned: count, hasMore: count < items.length },
+    const repage = (shown: typeof items) => ({
+      items: shown,
+      page: { returned: shown.length, hasMore: shown.length < items.length },
     });
-    const deliveryOptions = { ...options, collection: { count: limit, repage } };
+    const records = items.slice(0, limit);
+    const deliveryOptions = { ...options, collection: { records, repage } };
     // 0.1.2 outlined this ~12 KB record alone and continued its text at offset 5499.
     const contentCursor = encodeCursor({
       v: 1,
       binding: digest({ tool: options.tool, selection }),
-      revision: digest(repage(1), true),
+      revision: digest(repage(items.slice(0, 1)), true),
       path: '/items/0/text',
       arm: 'fragment',
       offset: 5499,
@@ -172,7 +175,7 @@ describe('lossless content delivery', () => {
     let encoded = '';
     let cursor: string | undefined = contentCursor;
     do {
-      const next = deliverPayload(repage(limit), {
+      const next = deliverPayload(repage(records), {
         ...deliveryOptions,
         contentCursor: cursor,
       }) as ContentDelivery;
@@ -412,10 +415,10 @@ describe('lossless content delivery', () => {
         id: String(id),
         text: 'é'.repeat(2500),
       }));
-      const repage = pageOver(rows);
-      const result = deliverPayload(repage(limit), {
+      const collection = collectionOver(rows, limit);
+      const result = deliverPayload(collection.repage(collection.records), {
         ...options,
-        collection: { count: limit, repage },
+        collection,
       });
       expect(result).toEqual({
         delivery: 'full',
@@ -440,30 +443,31 @@ describe('lossless content delivery', () => {
       { id: 'c', text: 'small c' },
     ];
     expect(Buffer.byteLength(JSON.stringify(rows[2]))).toBeGreaterThan(24_000);
-    const first = pageOver(rows);
-    expect(
-      deliverPayload(first(4), { ...options, collection: { count: 4, repage: first } }),
-    ).toEqual({
+    const first = collectionOver(rows, 4);
+    expect(deliverPayload(first.repage(first.records), { ...options, collection: first })).toEqual({
       delivery: 'full',
       items: rows.slice(0, 2),
       page: { returned: 2, hasMore: true, nextCursor: 'offset-2' },
     });
-    const second = pageOver(rows, 2);
+    const second = collectionOver(rows, 2, 2);
+    const secondPayload = second.repage(second.records);
     const secondOptions = {
       ...options,
       selection: { ...selection, cursor: 'offset-2' },
-      collection: { count: 2, repage: second },
+      collection: second,
     };
-    const outline = deliverPayload(second(2), secondOptions);
+    const outline = deliverPayload(secondPayload, secondOptions);
     expect(outline.delivery).toBe('outline');
-    expect(reconstruct(second(2), undefined, secondOptions)).toEqual({
+    expect(reconstruct(secondPayload, undefined, secondOptions)).toEqual({
       items: [rows[2]],
       page: { returned: 1, hasMore: true, nextCursor: 'offset-3' },
     });
-    const third = pageOver(rows, 3);
-    expect(
-      deliverPayload(third(1), { ...options, collection: { count: 1, repage: third } }),
-    ).toEqual({ delivery: 'full', items: [rows[3]], page: { returned: 1, hasMore: false } });
+    const third = collectionOver(rows, 1, 3);
+    expect(deliverPayload(third.repage(third.records), { ...options, collection: third })).toEqual({
+      delivery: 'full',
+      items: [rows[3]],
+      page: { returned: 1, hasMore: false },
+    });
   });
 
   it.each([
@@ -478,11 +482,10 @@ describe('lossless content delivery', () => {
     expect(Buffer.byteLength(JSON.stringify(rows[1]))).toBe(bytes);
     // About half as many UTF-16 code units, so a code-unit count would keep this record.
     expect(JSON.stringify(rows[1]).length).toBeLessThan(12_100);
-    const repage = pageOver(rows);
-    expect(deliverPayload(repage(3), { ...options, collection: { count: 3, repage } })).toEqual({
-      ...repage(returned),
-      delivery: 'full',
-    });
+    const collection = collectionOver(rows, 3);
+    expect(
+      deliverPayload(collection.repage(collection.records), { ...options, collection }),
+    ).toEqual({ ...collection.repage(rows.slice(0, returned)), delivery: 'full' });
   });
 
   it.each([
@@ -498,42 +501,85 @@ describe('lossless content delivery', () => {
     expect(reconstruct(payload)).toEqual(payload);
   });
 
-  it('finds the record array by its growth, nested and beside a fixed one-element array', () => {
-    // A 13 KB first voter is whole; the 30 KB second one is oversized.
-    const voters = [
-      { id: 'v1', name: 'é'.repeat(6500) },
-      { id: 'v2', name: 'x'.repeat(30_000) },
-    ];
-    const repageFrom =
-      (offset: number) =>
-      (count: number): object => ({
-        sources: ['https://example.test/one'],
-        data: {
-          house: 'commons',
-          // Some pages omit the record array when it is empty.
-          ...(count ? { voters: voters.slice(offset, offset + count) } : {}),
-        },
-        page: { returned: count },
-      });
-    const first = repageFrom(0);
-    expect(
-      deliverPayload(first(2), { ...options, collection: { count: 2, repage: first } }),
-    ).toEqual({ ...first(1), delivery: 'full' });
-    const second = repageFrom(1);
-    const secondOptions = { ...options, collection: { count: 1, repage: second } };
-    expect(deliverPayload(second(1), secondOptions).delivery).toBe('outline');
-    expect(reconstruct(second(1), undefined, secondOptions)).toEqual(second(1));
-  });
+  describe('page shapes beyond one top-level record array', () => {
+    type Row = { id: string; text: string };
+    const rows: Row[] = Array.from({ length: 3 }, (_, id) => ({ id: `r${id}`, text: `row ${id}` }));
+    // About 55 KB of JSON, past the 24,000-byte record limit.
+    const big: Row = { id: 'big', text: '🦊"<p>\n'.repeat(5000) };
+    it.each<[string, (shown: Row[]) => object]>([
+      ['the records at two paths', (shown) => ({ items: shown, selected: { items: shown } })],
+      ['a parallel array', (shown) => ({ items: shown, ids: shown.map((row) => row.id) })],
+      [
+        'a one-element array present only beside records',
+        (shown) => ({ items: shown, ...(shown[0] ? { firstIds: [shown[0].id] } : {}) }),
+      ],
+      [
+        'records nested in an object absent without records',
+        (shown) => (shown.length ? { result: { items: shown } } : {}),
+      ],
+      ['records inside an array element', (shown) => ({ groups: [{ items: shown }] })],
+    ])('delivers whole records through a page with %s', (_name, repage) => {
+      for (const count of [1, 2, 3]) {
+        const records = rows.slice(0, count);
+        expect(
+          deliverPayload(repage(records), { ...options, collection: { records, repage } }),
+        ).toEqual({ ...repage(records), delivery: 'full' });
+      }
+      // An oversized record ends the page before it, then leads its own page alone.
+      const stopped = [rows[0]!, big, rows[1]!];
+      expect(
+        deliverPayload(repage(stopped), { ...options, collection: { records: stopped, repage } }),
+      ).toEqual({ ...repage([rows[0]!]), delivery: 'full' });
+      const leading = { ...options, collection: { records: [big, rows[0]!], repage } };
+      expect(deliverPayload(repage(leading.collection.records), leading).delivery).toBe('outline');
+      expect(reconstruct(repage([big]), undefined, leading)).toEqual(repage([big]));
+    });
 
-  it('fails loudly when a repage grows no record array or several', () => {
-    const rows = [{ id: 'a' }, { id: 'b' }];
-    for (const repage of [
-      (count: number) => ({ count }),
-      (count: number) => ({ items: rows.slice(0, count), copy: rows.slice(0, count) }),
-    ])
-      expect(() =>
-        deliverPayload(repage(2), { ...options, collection: { count: 2, repage } }),
-      ).toThrow(expect.objectContaining({ code: JsonRpcErrorCode.InternalError }));
+    it.each([
+      ['no oversized record', rows, rows],
+      ['an oversized record mid-page', [rows[0]!, rows[1]!, big, rows[2]!], rows.slice(0, 2)],
+      ['an oversized first record', [big, ...rows], [big]],
+    ])('builds the delivered page with one repage call: %s', (_name, records, run) => {
+      const repage = vi.fn((shown: Row[]) => ({ items: shown }));
+      deliverPayload({ items: records }, { ...options, collection: { records, repage } });
+      expect(repage).toHaveBeenCalledOnce();
+      expect(repage).toHaveBeenCalledWith(run);
+    });
+
+    it('resumes a content cursor with one build, rebuilding prefixes only for a shorter one', () => {
+      const records = [big, rows[0]!];
+      const repage = vi.fn((shown: Row[]) => ({ items: shown }));
+      const deliveryOptions = { ...options, collection: { records, repage } };
+      const outline = deliverPayload({ items: records }, deliveryOptions) as ContentDelivery;
+      repage.mockClear();
+      deliverPayload(
+        { items: records },
+        { ...deliveryOptions, contentCursor: outline.contentPage.entries![0]!.contentCursor },
+      );
+      expect(repage).toHaveBeenCalledOnce();
+      // A cursor minted for a one-record prefix of this two-record page rebuilds that prefix.
+      const stale = encodeCursor({
+        v: 1,
+        binding: digest({ tool: options.tool, selection }),
+        revision: digest({ items: rows.slice(0, 1) }, true),
+        path: '/items',
+        arm: 'entries',
+        offset: 0,
+      });
+      const prefix = vi.fn((shown: Row[]) => ({ items: shown }));
+      deliverPayload(
+        { items: rows.slice(0, 2) },
+        {
+          ...options,
+          contentCursor: stale,
+          collection: { records: rows.slice(0, 2), repage: prefix },
+        },
+      );
+      expect(prefix.mock.calls.map(([shown]) => shown)).toEqual([
+        rows.slice(0, 2),
+        rows.slice(0, 1),
+      ]);
+    });
   });
 
   it('outlines only the oversized first item while retaining collection continuation', () => {
@@ -545,10 +591,10 @@ describe('lossless content delivery', () => {
     const deliveryOptions = {
       ...options,
       collection: {
-        count: 2,
-        repage: (count: number) => ({
-          items: items.slice(0, count),
-          page: { returned: count, hasMore: true, nextCursor: `after-${count}` },
+        records: items,
+        repage: (shown: typeof items) => ({
+          items: shown,
+          page: { returned: shown.length, hasMore: true, nextCursor: `after-${shown.length}` },
         }),
       },
     };
@@ -559,6 +605,18 @@ describe('lossless content delivery', () => {
       items: [items[0]],
       page: { returned: 1, hasMore: true, nextCursor: 'after-1' },
     });
+  });
+
+  it.each([
+    ['a small page is full', 'x'.repeat(100), 'full'],
+    ['an oversized page is outlined', 'x'.repeat(30_000), 'outline'],
+  ])('sizes an empty collection as a single payload: %s', (_name, guidance, delivery) => {
+    const payload = { items: [], guidance, page: { returned: 0, hasMore: false } };
+    const repage = vi.fn((shown: unknown[]) => ({ ...payload, items: shown }));
+    const deliveryOptions = { ...options, collection: { records: [], repage } };
+    expect(deliverPayload(payload, deliveryOptions).delivery).toBe(delivery);
+    expect(repage).not.toHaveBeenCalled();
+    expect(reconstruct(payload, undefined, deliveryOptions)).toEqual(payload);
   });
 
   it('keeps an empty selected collection distinct from absent data', () => {

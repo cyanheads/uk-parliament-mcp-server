@@ -6,7 +6,7 @@ import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ukparlSearchStatements } from '@/mcp-server/tools/definitions/ukparl-search-statements.tool.js';
-import { disposeMembers } from '@/services/members/members-service.js';
+import { disposeMembers, initMembers } from '@/services/members/members-service.js';
 import {
   advanceCollectionCursor,
   readCollectionCursor,
@@ -14,8 +14,13 @@ import {
 import {
   disposeParliamentHttp,
   getParliamentHttp,
+  initParliamentHttp,
 } from '@/services/parliament-http/parliament-http-service.js';
-import { disposeStatements, getStatements } from '@/services/statements/statements-service.js';
+import {
+  disposeStatements,
+  getStatements,
+  initStatements,
+} from '@/services/statements/statements-service.js';
 import {
   answeringBodies,
   commonsStatement,
@@ -48,10 +53,29 @@ function paged(rows: unknown[]) {
     return page(rows.slice(skip, skip + Number(url.searchParams.get('take'))), rows.length);
   };
 }
+/** This tool's own contract entry for a reason it can receive. */
+function declared(reason: string) {
+  const entry = ukparlSearchStatements.errors?.find((candidate) => candidate.reason === reason);
+  if (!entry) throw new Error(`ukparl_search_statements declares no ${reason}.`);
+  return entry;
+}
+/** Real services over the production exchange (`fetchWithTimeout`); only global `fetch` is stubbed. */
+function installProduction(answer: () => Response | Promise<Response>) {
+  let requests = 0;
+  vi.stubGlobal('fetch', async () => {
+    requests++;
+    return answer();
+  });
+  initParliamentHttp();
+  initMembers(getParliamentHttp());
+  initStatements(getParliamentHttp());
+  return () => requests;
+}
 afterEach(() => {
   disposeStatements();
   disposeMembers();
   disposeParliamentHttp();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -505,6 +529,111 @@ describe('ukparl_search_statements', () => {
     },
   );
 
+  it.each([
+    {
+      answer: 'HTTP 404 from the statements list route',
+      respond: () => new Response(null, { status: 404 }),
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      reason: 'http_route_missing',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 408',
+      respond: () => new Response(null, { status: 408 }),
+      code: JsonRpcErrorCode.Timeout,
+      reason: 'http_timeout',
+      retryable: true,
+      attempts: 3,
+    },
+    {
+      answer: 'HTTP 425',
+      respond: () => new Response(null, { status: 425 }),
+      code: JsonRpcErrorCode.Timeout,
+      reason: 'http_timeout',
+      retryable: true,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 422',
+      respond: () => new Response(null, { status: 422 }),
+      code: JsonRpcErrorCode.InvalidParams,
+      reason: 'http_invalid_params',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'an HTTP 200 HTML page',
+      respond: () =>
+        new Response('<!doctype html><html><body>Bot check</body></html>', {
+          headers: { 'Content-Type': 'text/html' },
+        }),
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      reason: 'upstream_html',
+      retryable: true,
+      attempts: 3,
+    },
+    {
+      answer: 'an HTTP 200 body that is not JSON',
+      respond: () =>
+        new Response('Service temporarily paused', { headers: { 'Content-Type': 'text/plain' } }),
+      code: JsonRpcErrorCode.SerializationError,
+      reason: 'upstream_not_json',
+      retryable: undefined,
+      attempts: 1,
+    },
+    {
+      answer: 'an HTTP 200 empty body',
+      respond: () => new Response('', { headers: { 'Content-Type': 'application/json' } }),
+      code: JsonRpcErrorCode.SerializationError,
+      reason: 'upstream_not_json',
+      retryable: undefined,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 200 JSON failing the route schema',
+      respond: () => Response.json({ totalResults: 'many', results: [] }),
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      reason: 'upstream_contract_mismatch',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'a network failure',
+      respond: () =>
+        Promise.reject(
+          new TypeError('fetch failed', {
+            cause: Object.assign(new Error('other side closed'), { code: 'ECONNRESET' }),
+          }),
+        ),
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      reason: 'network_error',
+      retryable: true,
+      attempts: 3,
+    },
+  ])(
+    'renders $answer through the production exchange as $reason with the declared recovery',
+    async ({ respond, code, reason, retryable, attempts }) => {
+      vi.useFakeTimers();
+      const requests = installProduction(respond);
+      const pending = run({ query: 'tariff' });
+      await vi.runAllTimersAsync();
+      const result = await pending;
+      const { recovery } = declared(reason);
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        error: { code, data: { reason, recovery: { hint: recovery } } },
+      });
+      const { data } = (result.structuredContent as { error: { data: object } }).error;
+      if (retryable === undefined) expect(data).not.toHaveProperty('retryable');
+      else expect(data).toMatchObject({ retryable });
+      expect(text(result)).toContain(`Recovery: ${recovery}`);
+      const terms = retryable === undefined ? '' : retryable ? ' · retryable' : ' · not retryable';
+      expect(text(result).endsWith(`(reason ${reason}${terms})`)).toBe(true);
+      expect(requests()).toBe(attempts);
+    },
+  );
+
   it('reports a stalled source as call_deadline_exceeded with a narrowing hint', async () => {
     vi.useFakeTimers();
     installStatements(
@@ -582,25 +711,47 @@ describe('ukparl_search_statements', () => {
       'malformed JSON',
       () => new Response('{', { headers: { 'Content-Type': 'application/json' } }),
       JsonRpcErrorCode.SerializationError,
+      'upstream_not_json',
+      undefined,
     ],
     [
       'missing results wrapper',
       () => Response.json({ totalResults: 0 }),
-      JsonRpcErrorCode.ValidationError,
+      JsonRpcErrorCode.ServiceUnavailable,
+      'upstream_contract_mismatch',
+      false,
     ],
     [
       'page larger than requested',
       () => page(Array.from({ length: 11 }, (_, index) => statement(1950000 + index))),
-      JsonRpcErrorCode.ValidationError,
+      JsonRpcErrorCode.ServiceUnavailable,
+      'upstream_contract_mismatch',
+      false,
     ],
-    ['empty page inside the reported total', () => page([], 5), JsonRpcErrorCode.ValidationError],
-  ] as const)('keeps %s explicit instead of reporting no match', async (_name, response, code) => {
-    installStatements(response);
-    const result = await run();
-    expect(result.isError).toBe(true);
-    expect(result.structuredContent).toMatchObject({ error: { code } });
-    expect(text(result)).not.toContain('No statements matched');
-  });
+    [
+      'empty page inside the reported total',
+      () => page([], 5),
+      JsonRpcErrorCode.ServiceUnavailable,
+      'upstream_contract_mismatch',
+      false,
+    ],
+  ] as const)(
+    'keeps %s explicit instead of reporting no match',
+    async (_name, response, code, reason, retryable) => {
+      installStatements(response);
+      const result = await run();
+      const hint = declared(reason).recovery;
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        error: { code, data: { reason, recovery: { hint } } },
+      });
+      const { data } = (result.structuredContent as { error: { data: object } }).error;
+      if (retryable === undefined) expect(data).not.toHaveProperty('retryable');
+      else expect(data).toMatchObject({ retryable });
+      expect(text(result)).toContain(`Recovery: ${hint}`);
+      expect(text(result)).not.toContain('No statements matched');
+    },
+  );
 
   it('declares every shared failure with a recovery naming this tool and no per-attempt timeout', () => {
     const errors = ukparlSearchStatements.errors ?? [];
@@ -611,14 +762,20 @@ describe('ukparl_search_statements', () => {
       'http_invalid_params',
       'http_invalid_request',
       'http_rate_limited',
+      'http_route_missing',
       'http_server_error',
+      'http_timeout',
       'http_unauthorized',
       'invalid_cursor',
       'invalid_date_range',
       'invalid_mode_arguments',
+      'network_error',
       'queue_full',
       'source_changed',
       'unknown_reference_id',
+      'upstream_contract_mismatch',
+      'upstream_html',
+      'upstream_not_json',
     ]);
     for (const entry of errors) expect(entry.recovery).toContain('ukparl_search_statements');
     expect(errors.find((entry) => entry.reason === 'call_deadline_exceeded')).toMatchObject({

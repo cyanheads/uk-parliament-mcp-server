@@ -107,6 +107,23 @@ function installVoting(rows: ReturnType<typeof votes>) {
   );
 }
 const voting = { memberId: '77', section: 'voting', house: 'commons' } as const;
+/** A handler-level source contradiction, carrying this tool's declared recovery on both surfaces. */
+function expectContractMismatch(result: Awaited<ReturnType<typeof runToolContract>>) {
+  const hint = ukparlGetMember.errors?.find(
+    (entry) => entry.reason === 'upstream_contract_mismatch',
+  )?.recovery;
+  expect(hint).toContain('ukparl_get_member');
+  expect(result.isError).toBe(true);
+  expect(result.structuredContent).toMatchObject({
+    // -32000 ServiceUnavailable
+    error: {
+      code: -32000,
+      data: { reason: 'upstream_contract_mismatch', retryable: false, recovery: { hint } },
+    },
+  });
+  expect(text(result)).toContain(`Recovery: ${hint}`);
+  expect(text(result)).toContain('(reason upstream_contract_mismatch · not retryable)');
+}
 afterEach(() => {
   disposeMembers();
   disposeParliamentHttp();
@@ -393,6 +410,14 @@ describe('ukparl_get_member', () => {
     });
     expect(result.isError).toBe(true);
     expect(text(result)).toContain('inconsistent MNIS');
+    expectContractMismatch(result);
+  });
+  it.each([
+    ['a null vote record', page([null], 1)],
+    ['no votes before the reported collection end', page([], 5)],
+  ])('fails voting with %s as a source contradiction', async (_name, votingPage) => {
+    installMembers((url) => (url.pathname.endsWith('/Voting') ? votingPage : { value: member() }));
+    expectContractMismatch(await runToolContract(ukparlGetMember, voting));
   });
   it.each(['contact', 'interests', 'voting'] as const)(
     'returns explicit empty %s pages and same-selection continuation facts',

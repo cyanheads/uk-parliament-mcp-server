@@ -3,11 +3,12 @@
  * @module mcp-server/tools/definitions/ukparl-search-members.tool
  */
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { MemberLinkSchema, MemberSchema } from '@/services/members/member-models.js';
 import { getMembers } from '@/services/members/members-service.js';
 import { pageFor, readCollectionCursor } from '@/services/parliament-http/parliament-cursors.js';
 import {
+  collectionOf,
   DeliveryShape,
   deliverPayload,
   enrichmentField,
@@ -27,13 +28,18 @@ import {
 
 /** The Members search API serves at most 20 rows whatever `take` asks for. */
 const LIMIT_CAP = 20;
+/** Members/Search matches `Location` against each member's latest seat, never seat history. */
+const LATEST_SEAT =
+  "constituency matches each member's latest seat, so a seat's earlier MPs whose latest seat is another or abolished seat, or the Lords, are absent; ukparl_get_constituency mode=representations lists a seat's MPs.";
 const QuerySchema = z
   .object({
     name: z.string().optional().describe('Applied name substring.'),
     constituency: z
       .string()
       .optional()
-      .describe('Applied source location text; not exact constituency equality.'),
+      .describe(
+        "Applied location text, matched against each member's latest seat; not exact constituency equality.",
+      ),
     partyId: z
       .string()
       .optional()
@@ -41,7 +47,9 @@ const QuerySchema = z
     house: z.string().optional().describe('Applied latest-House filter.'),
     currentOnly: z
       .boolean()
-      .describe('True requests current members; false leaves membership status unrestricted.'),
+      .describe(
+        'True requests current members; false leaves membership status unrestricted; constituency still matches latest seats only.',
+      ),
     asOf: z.string().optional().describe('Historical membership date, when requested.'),
   })
   .describe('Normalized member-search filters.');
@@ -63,15 +71,14 @@ const HitSchema = MemberSchema.extend({
 
 /** Search Members API metadata; historical requests reject filters their source cannot apply. */
 export const ukparlSearchMembers = tool('ukparl_search_members', {
-  description:
-    'Find MPs and peers by name, location or constituency, party, House, and current or historical membership. currentOnly=false includes current and former members. asOf selects historical membership and accepts name only, without House, party or location filters. Search results preserve latest profile fields; retrieve sections with ukparl_get_member. Follow opaque cursors with unchanged filters and use contentCursor for oversized records.',
+  description: `Find MPs and peers by name, location or constituency, party, House, and current or historical membership. currentOnly=false includes current and former members. ${LATEST_SEAT} asOf selects historical membership and accepts name only, without House, party or location filters. Search results preserve latest profile fields; retrieve sections with ukparl_get_member. Follow opaque cursors with unchanged filters and use contentCursor for oversized records.`,
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     name: optionalText(z.string().trim().min(1)).describe(
       'Name substring; omission searches all names.',
     ),
     constituency: optionalText(z.string().trim().min(1)).describe(
-      'Source location or constituency text, not exact equality.',
+      "Location text: constituency name or postcode, not exact equality; matches each member's latest seat, not seat history.",
     ),
     partyId: optionalText(IdSchema).describe(
       'Party ID; active reference parties do not exhaust historical IDs.',
@@ -80,7 +87,9 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
     currentOnly: z
       .boolean()
       .default(false)
-      .describe('True restricts to current members; false includes former and current.'),
+      .describe(
+        'True restricts to current members; false includes former and current, but constituency still matches latest seats only.',
+      ),
     asOf: optionalText(DateSchema).describe(
       'Historical membership on YYYY-MM-DD; only name and pagination may accompany it.',
     ),
@@ -144,7 +153,7 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
       reason: 'http_invalid_params',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'The official API returned HTTP 400 for this request.',
+      when: 'The official API returned HTTP 400 or 422 for this request.',
       recovery:
         'Check the selected identifiers and filters, then repeat ukparl_search_members with valid arguments.',
       retryable: false,
@@ -233,6 +242,57 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
       recovery:
         'Repeat ukparl_search_members with a narrower name, constituency, partyId or house filter, or a lower limit; retry later if it still fails.',
     },
+    {
+      reason: 'http_route_missing',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 404 for a list, reference or section route.',
+      recovery:
+        'Repeat ukparl_search_members later with the same filters; report the missing official API route if HTTP 404 persists.',
+      retryable: false,
+    },
+    {
+      reason: 'http_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 408 or 425.',
+      recovery: 'Wait briefly, then repeat ukparl_search_members with the same filters.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_html',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned an HTML page instead of JSON.',
+      recovery:
+        'Repeat ukparl_search_members in a few minutes with the same filters; the source served a web page, not data.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_not_json',
+      code: JsonRpcErrorCode.SerializationError,
+      thrownBy: 'service',
+      when: 'The official API returned a body that is not JSON.',
+      recovery:
+        'Repeat ukparl_search_members later with the same filters; report the source if its body stays unreadable.',
+    },
+    {
+      reason: 'upstream_contract_mismatch',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'Official API data failed its expected shape or contradicted its own totals.',
+      recovery:
+        'Repeat ukparl_search_members with the same filters and no cursor or contentCursor; report the source change if the mismatch persists.',
+      retryable: false,
+    },
+    {
+      reason: 'network_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The network connection to the official API failed.',
+      recovery: 'Repeat ukparl_search_members after a short wait with the same filters.',
+      retryable: true,
+    },
   ],
   async handler(input, ctx) {
     const limit = Math.min(LIMIT_CAP, input.limit);
@@ -247,7 +307,10 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
       asOf: input.asOf,
     };
     const applied = { mode, source: 'members' as const, limit, filters: '/query' as const };
-    const notice = `${LICENCE_NOTICE} ${input.asOf ? 'Historical membership search; latestParty, latestHouseMembership and names are as they stood on asOf, not current values, and may be null.' : 'No implicit membership-date restriction; currentOnly=false includes current and former members.'}${capped ? ` Requested limit ${input.limit} is capped at ${LIMIT_CAP}.` : ''}`;
+    const scope = input.asOf
+      ? 'Historical membership search; latestParty, latestHouseMembership and names are as they stood on asOf, not current values, and may be null.'
+      : `No implicit membership-date restriction; currentOnly=false includes current and former members.${input.constituency ? ` ${LATEST_SEAT}` : ''}`;
+    const notice = `${LICENCE_NOTICE} ${scope}${capped ? ` Requested limit ${input.limit} is capped at ${LIMIT_CAP}.` : ''}`;
     const enrichment = {
       applied,
       notice,
@@ -274,7 +337,11 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
     using call = getParliamentHttp().beginCall(ctx);
     const result = await getMembers().search(call, query, cursor.offset, limit);
     const items = (result.data.items ?? []).map((item) => {
-      if (!item.value) throw validationError('Members search supplied a null member record.');
+      if (!item.value)
+        throw ctx.fail(
+          'upstream_contract_mismatch',
+          'Members search supplied a null member record.',
+        );
       return {
         ...item.value,
         memberId: String(item.value.id),
@@ -283,28 +350,28 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
       };
     });
     if (items.length === 0 && cursor.offset < result.data.totalResults)
-      throw validationError(
+      throw ctx.fail(
+        'upstream_contract_mismatch',
         'Members search supplied no records before its reported collection end.',
       );
-    const repage = (count: number) => ({
+    const collection = collectionOf(items, (shown) => ({
       mode,
       query,
       totalCount: result.data.totalResults,
       ...(result.data.totalResults === 0
         ? {
-            guidance:
-              'No members matched. Repeat ukparl_search_members with broader name or location text, fewer filters, or currentOnly=false.',
+            guidance: `No members matched. Repeat ukparl_search_members with broader name or location text${input.currentOnly ? ', fewer filters, or currentOnly=false' : ' or fewer filters'}.`,
           }
         : {}),
-      items: items.slice(0, count),
+      items: shown,
       source: result.source,
-      page: pageFor(cursor, count, result.data.totalResults),
-    });
-    return deliverPayload(repage(items.length), {
+      page: pageFor(cursor, shown.length, result.data.totalResults),
+    }));
+    return deliverPayload(collection.repage(items), {
       tool: 'ukparl_search_members',
       selection: { query, limit, cursor: input.cursor },
       contentCursor: input.contentCursor,
-      collection: { count: items.length, repage },
+      collection,
       enrichmentFor: (selected) => ({
         ...enrichment,
         truncated: selected.page.hasMore,
