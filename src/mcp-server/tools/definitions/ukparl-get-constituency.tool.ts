@@ -10,6 +10,7 @@ import {
   getConstituencies,
 } from '@/services/constituencies/constituencies-service.js';
 import {
+  ConstituencyAreaSchema,
   ConstituencyRecordSchema,
   ConstituencyResultTypeSchema,
   ElectionResultRecordSchema,
@@ -43,10 +44,10 @@ const ModeSchema = z.enum([
 ]);
 type Mode = z.infer<typeof ModeSchema>;
 /** Mode-scoped inputs, in the order conflicts are reported. */
-const FIELDS = ['query', 'constituencyId', 'electionId', 'cursor', 'limit'] as const;
+const FIELDS = ['query', 'area', 'constituencyId', 'electionId', 'cursor', 'limit'] as const;
 type Field = (typeof FIELDS)[number];
 const MODE_FIELDS: Record<Mode, readonly Field[]> = {
-  search: ['query', 'cursor', 'limit'],
+  search: ['query', 'area', 'cursor', 'limit'],
   detail: ['constituencyId'],
   representations: ['constituencyId', 'cursor', 'limit'],
   election_results: ['constituencyId', 'cursor', 'limit'],
@@ -127,14 +128,17 @@ function emptyGuidance(returned: number, total: number, none: string): { guidanc
 export const ukparlGetConstituency = tool('ukparl_get_constituency', {
   title: 'Get constituencies and results',
   description:
-    "Find Westminster constituencies and read a seat's MPs and election results. mode=search (default) matches current seat names or the seats a postcode falls in, or lists all 650 without query; an abolished seat's constituencyId comes from ukparl_get_member roles representations or electionsContested rows. Each boundary set has its own ID (Bath 3895 since 2024, 3308 before). With constituencyId: detail; representations, membership periods with memberId (a member can repeat; member.latestHouseMembership is their latest seat, not this one); election_results, without candidates; election_result, one election with candidates, the latest unless electionId is set. turnout counts valid votes; voteShare is a fraction of 1; candidate memberId is null, winners included, so reach winners through representations. Older seats have partial coverage: an empty list never means no MP or election.",
+    "Find Westminster constituencies and read a seat's MPs and election results. mode=search (default) matches current seat names or postcodes with query, filters by nation or English region with area (exclusive with query; returns ID, name, country and region only — use detail for dates and MP), or lists all 650 without either; an abolished seat's constituencyId comes from ukparl_get_member roles representations or electionsContested. Each boundary set has its own ID (Bath 3895 since 2024, 3308 before). With constituencyId: detail; representations, membership periods with memberId (a member can repeat; member.latestHouseMembership is their latest seat, not this one); election_results, without candidates; election_result, one election with candidates, the latest unless electionId is set. turnout counts valid votes; voteShare is a fraction of 1; candidate memberId is null, winners included, so reach winners through representations. Older seats have partial coverage: an empty list never means no MP or election.",
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     mode: ModeSchema.default('search').describe(
       'Operation; every mode but search requires constituencyId.',
     ),
     query: optionalText(z.string().min(1)).describe(
-      'Search only: part of a current seat name, or a postcode; omit to list all.',
+      'Search only, exclusive with area: part of a current seat name, or a postcode; omit both to list all.',
+    ),
+    area: optionalText(ConstituencyAreaSchema).describe(
+      'Search only, exclusive with query: UK nation or English region.',
     ),
     constituencyId: optionalText(IdSchema).describe('Seat ID for every mode but search.'),
     electionId: optionalText(IdSchema).describe(
@@ -246,7 +250,7 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
       thrownBy: 'service',
       when: 'Collection or content cursor does not match this selection.',
       recovery:
-        'Repeat ukparl_get_constituency with unchanged mode, query and constituencyId and no cursor or contentCursor to restart.',
+        'Repeat ukparl_get_constituency with unchanged mode, query, area and constituencyId and no cursor or contentCursor to restart.',
     },
     {
       reason: 'source_changed',
@@ -333,7 +337,11 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
     const limit = Math.min(cap, requestedLimit);
     const capped = paged && requestedLimit > cap;
     const applied = { mode, source: 'members' as const, ...(paged ? { limit } : {}) };
-    const notice = `${LICENCE_NOTICE} ${MODE_NOTICES[mode]}${capped ? ` Requested limit ${requestedLimit} is capped at ${cap}.` : ''}`;
+    const areaNotice =
+      mode === 'search' && input.area !== undefined
+        ? ` Area browse returns seat ID, name, country and region only; use mode=detail with constituencyId for dates and current MP.${input.area === 'England' ? ' England seats are assembled across all nine English regions, sorted by name.' : ''}`
+        : '';
+    const notice = `${LICENCE_NOTICE} ${MODE_NOTICES[mode]}${areaNotice}${capped ? ` Requested limit ${requestedLimit} is capped at ${cap}.` : ''}`;
     const enrichment = { applied, notice };
     ctx.enrich.notice(notice);
     ctx.enrich({ applied });
@@ -341,6 +349,10 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
     const missingId = `mode=${mode} requires constituencyId; find a current seat's with mode=search, or ${ABOLISHED_SEAT_ID}.`;
     const conflicts: string[] = [];
     if (mode !== 'search' && input.constituencyId === undefined) conflicts.push(missingId);
+    if (mode === 'search' && input.area !== undefined && input.query !== undefined)
+      conflicts.push(
+        'area cannot be combined with query in mode=search; supply area or query, not both.',
+      );
     for (const field of FIELDS) {
       if (input[field] === undefined || MODE_FIELDS[mode].includes(field)) continue;
       const modes = ModeSchema.options.filter((option) => MODE_FIELDS[option].includes(field));
@@ -355,6 +367,7 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
     const selection = {
       mode,
       query: input.query,
+      area: input.area,
       constituencyId: input.constituencyId,
       electionId: input.electionId,
       ...(paged ? { limit, cursor: input.cursor } : {}),
@@ -392,13 +405,33 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
       readCollectionCursor(input.cursor, {
         source: 'members',
         selector: `constituency_${mode}`,
-        filters: { query: input.query, constituencyId: input.constituencyId },
+        filters: { query: input.query, area: input.area, constituencyId: input.constituencyId },
         nativePageSize: limit,
       });
 
     if (mode === 'search') {
       const cursor = readCursor();
       using call = getParliamentHttp().beginCall(ctx);
+      if (input.area !== undefined) {
+        const result = await getConstituencies().browse(call, input.area);
+        const total = result.records.length;
+        const rows = result.records.slice(cursor.offset, cursor.offset + limit);
+        const collection = collectionOf(
+          rows,
+          (shown): Payload => ({
+            mode,
+            constituencies: shown,
+            page: pageFor(cursor, shown.length, total),
+            source: result.source,
+            ...emptyGuidance(
+              shown.length,
+              total,
+              `No current constituencies were returned for area ${input.area}.`,
+            ),
+          }),
+        );
+        return deliver(collection.repage(rows), collection);
+      }
       const result = await getConstituencies().search(call, input.query, cursor.offset, limit);
       const rows = result.records;
       if (rows.length > limit || (rows.length === 0 && cursor.offset < result.total))

@@ -213,7 +213,7 @@ interface DocumentRaw {
   documentId: number;
   files?: DocumentFileRaw[] | null | undefined;
 }
-interface PublicationTypeRaw {
+export interface PublicationTypeRaw {
   canBeResponse?: boolean | null | undefined;
   description?: string | null | undefined;
   governmentCanRespond?: boolean | null | undefined;
@@ -871,7 +871,7 @@ const DocumentRawSchema: z.ZodType<DocumentRaw> = z.lazy(() =>
   }),
 );
 /** Complete PublicationType source metadata; undocumented extra fields are ignored. */
-const PublicationTypeRawSchema: z.ZodType<PublicationTypeRaw> = z.lazy(() =>
+export const PublicationTypeRawSchema: z.ZodType<PublicationTypeRaw> = z.lazy(() =>
   z.object({
     id: z.number().int().describe('The id of the publication type.'),
     name: z.string().nullish().describe('The name of the publication type.'),
@@ -1332,6 +1332,7 @@ const MemberInfoNodeSchema = z
       .number()
       .int()
       .describe('Gets or sets the unique identifier for the member in the MNIS system.'),
+    memberId: z.string().describe('Members API memberId from mnisId.'),
     isChair: z
       .boolean()
       .nullish()
@@ -1397,6 +1398,7 @@ const PublicationSummaryNodeSchema = z
     ...nodeHeader('PublicationSummary'),
     description: z.string().nullish().describe('Description of publication.'),
     id: z.number().int().describe('The ID of the publication.'),
+    publicationId: z.string().describe('Publication ID from id for mode=publication.'),
     publicationStartDate: z
       .string()
       .nullish()
@@ -2197,7 +2199,12 @@ function visitMemberInfo(
   sourcePath: string,
   entities: CommitteeEntity[],
 ): void {
-  const node = MemberInfoNodeSchema.parse({ ...value, kind: 'MemberInfo', sourcePath });
+  const node = MemberInfoNodeSchema.parse({
+    ...value,
+    kind: 'MemberInfo',
+    sourcePath,
+    memberId: String(value.mnisId),
+  });
   entities.push(node);
 }
 function visitCommitteeMemberRole(
@@ -2235,6 +2242,7 @@ function visitPublicationSummary(
     ...value,
     kind: 'PublicationSummary',
     sourcePath,
+    publicationId: String(value.id),
     governmentResponsesPath:
       value.governmentResponses == null
         ? value.governmentResponses

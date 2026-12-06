@@ -10,6 +10,7 @@ import { disposeConstituencies } from '@/services/constituencies/constituencies-
 import { digest, encodeCursor } from '@/services/parliament-http/parliament-cursors.js';
 import { disposeParliamentHttp } from '@/services/parliament-http/parliament-http-service.js';
 import {
+  browseCapture,
   capture,
   installConstituencies,
   type RoutedResponse,
@@ -85,7 +86,7 @@ function searchPages(total: number, take: number, skips: number[]): Record<strin
 /** An encoded collection cursor at `offset` for one mode's selection, as the tool mints them. */
 function cursorAt(
   mode: string,
-  filters: { query?: string; constituencyId?: string },
+  filters: { query?: string; area?: string; constituencyId?: string },
   offset: number,
   nativePageSize: number,
 ): string {
@@ -93,7 +94,11 @@ function cursorAt(
     v: 1,
     source: 'members',
     selector: `constituency_${mode}`,
-    filters: digest({ query: filters.query, constituencyId: filters.constituencyId }),
+    filters: digest({
+      query: filters.query,
+      area: filters.area,
+      constituencyId: filters.constituencyId,
+    }),
     offset,
     nativePageSize,
   });
@@ -648,5 +653,143 @@ describe('ukparl_get_constituency seat modes', () => {
       JsonRpcErrorCode.ServiceUnavailable,
     );
     expect(error.data.recovery?.hint).toContain('ukparl_get_constituency');
+  });
+});
+
+describe('ukparl_get_constituency area search', () => {
+  it('rejects unknown areas before I/O with InvalidParams and rejects area + query or non-search modes with invalid_mode_arguments', async () => {
+    for (const area of ['Narnia', 'United Kingdom', 'UK']) {
+      const requests = installConstituencies();
+      const result = await run({ mode: 'search', area });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        error: { code: JsonRpcErrorCode.InvalidParams },
+      });
+      expect(requests).toEqual([]);
+    }
+    for (const input of [
+      { mode: 'search', area: 'Scotland', query: 'Aberdeen' },
+      { mode: 'detail', constituencyId: '3895', area: 'Scotland' },
+      { mode: 'representations', constituencyId: '3895', area: 'Wales' },
+      { mode: 'election_results', constituencyId: '3895', area: 'London' },
+      { mode: 'election_result', constituencyId: '3895', area: 'England' },
+    ] as const) {
+      const requests = installConstituencies();
+      const error = failure(
+        await run(input),
+        'invalid_mode_arguments',
+        JsonRpcErrorCode.InvalidParams,
+      );
+      expect(error.data.recovery?.hint).toContain('ukparl_get_constituency');
+      expect(requests).toEqual([]);
+    }
+  });
+
+  it('normalizes case and whitespace for area, omits resultType and detail fields, and keeps country/region off non-area modes', async () => {
+    const requests = installConstituencies();
+    const yorks = structured(
+      await run({ mode: 'search', area: '  yorkshire   and  the  humber ' }),
+    );
+    expect(paths(requests)).toEqual(['/api/Location/Browse/Region/Yorkshire%20and%20The%20Humber']);
+    expect(yorks).toMatchObject({
+      mode: 'search',
+      page: { returned: 10, hasMore: true, total: 54 },
+      source: {
+        api: 'members',
+        url: `${ORIGIN}/api/Location/Browse/Region/Yorkshire%20and%20The%20Humber`,
+      },
+      truncated: true,
+      shown: 10,
+      cap: 20,
+    });
+    expect(yorks).not.toHaveProperty('resultType');
+    expect(yorks.notice).toContain('mode=detail');
+    const first = (yorks.constituencies as Record<string, unknown>[])[0]!;
+    expect(first).toEqual({
+      constituencyId: '3889',
+      name: 'Barnsley North',
+      country: 'England',
+      region: 'Yorkshire and The Humber',
+    });
+    for (const absent of ['startDate', 'endDate', 'currentRepresentation', 'links'])
+      expect(first).not.toHaveProperty(absent);
+
+    const bath = structured(await run({ query: 'Bath' }));
+    const bathRow = (bath.constituencies as Record<string, unknown>[])[0]!;
+    expect(bathRow).not.toHaveProperty('country');
+    expect(bathRow).not.toHaveProperty('region');
+  });
+
+  it('pages Scotland locally, binds cursors to canonical area, handles empty and past-end bounds, and handles England across all 9 regions', async () => {
+    const requests = installConstituencies();
+    const p1 = structured(await run({ mode: 'search', area: 'scotland', limit: 20 }));
+    expect(p1).toMatchObject({
+      page: { returned: 20, hasMore: true, total: 57 },
+      constituencies: expect.arrayContaining([
+        { constituencyId: '4449', name: 'Aberdeen North', country: 'Scotland', region: null },
+      ]),
+    });
+    const nextCursor = (p1.page as { nextCursor: string }).nextCursor;
+    // Canonical area binding allows different casing of the same area.
+    const p2 = structured(
+      await run({ mode: 'search', area: 'SCOTLAND', limit: 20, cursor: nextCursor }),
+    );
+    expect(p2).toMatchObject({ page: { returned: 20, hasMore: true, total: 57 } });
+    // Past-end cursor returns empty page with recovery guidance.
+    const pastEnd = structured(
+      await run({
+        mode: 'search',
+        area: 'Scotland',
+        limit: 20,
+        cursor: cursorAt('search', { area: 'Scotland' }, 100, 20),
+      }),
+    );
+    expect(pastEnd).toMatchObject({
+      constituencies: [],
+      page: { returned: 0, hasMore: false, total: 57 },
+    });
+    expect(pastEnd.guidance).toBe(
+      'The cursor is past the last of 57 rows; repeat without cursor to restart.',
+    );
+    // Rejects cursor bound to another area or to query search before I/O.
+    const countBefore = requests.length;
+    failure(
+      await run({ mode: 'search', area: 'Wales', cursor: nextCursor }),
+      'invalid_cursor',
+      JsonRpcErrorCode.InvalidParams,
+    );
+    failure(
+      await run({ mode: 'search', query: 'Aberdeen', cursor: nextCursor }),
+      'invalid_cursor',
+      JsonRpcErrorCode.InvalidParams,
+    );
+    expect(requests).toHaveLength(countBefore);
+
+    const eng = structured(await run({ mode: 'search', area: 'England', limit: 25 }));
+    expect(eng).toMatchObject({
+      page: { returned: 20, hasMore: true, total: 543 },
+      source: { url: `${ORIGIN}/api/Location/Browse/Country/England` },
+      shown: 20,
+      cap: 20,
+    });
+    expect(eng.notice).toContain('Requested limit 25 is capped at 20.');
+    expect(eng.notice).toContain('all nine English regions, sorted by name.');
+    expect(eng.notice).not.toContain('/Country/England');
+    const engRows = eng.constituencies as { name: string; country: string; region: string }[];
+    expect(engRows[0]).toMatchObject({ country: 'England', region: expect.any(String) });
+    const engNames = engRows.map((r) => r.name);
+    expect(engNames).toEqual(engNames.toSorted((a, b) => a.localeCompare(b, 'en')));
+
+    const emptyWales = browseCapture('/api/Location/Browse/Country/Wales');
+    emptyWales.value.childContexts = [];
+    installConstituencies({
+      '/api/Location/Browse/Country/Wales': { status: 200, body: emptyWales },
+    });
+    const empty = structured(await run({ mode: 'search', area: 'Wales' }));
+    expect(empty).toMatchObject({
+      constituencies: [],
+      page: { returned: 0, hasMore: false, total: 0 },
+    });
+    expect(empty.guidance).toContain('Wales');
   });
 });

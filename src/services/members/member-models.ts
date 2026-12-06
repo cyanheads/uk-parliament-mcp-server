@@ -77,8 +77,8 @@ export const HouseMembershipSchema = z
   })
   .describe('Published House membership period.')
   .meta({ id: 'HouseMembership' });
-/** Member profile; an asOf search returns its latest* fields as they stood on that date. */
-export const MemberSchema = z
+/** Raw Members API profile before derived decimal join keys are attached. */
+export const RawMemberSchema = z
   .object({
     id: sourceId,
     nameListAs: text,
@@ -94,8 +94,30 @@ export const MemberSchema = z
     ),
     thumbnailUrl: text,
   })
+  .describe('Complete published member metadata.');
+/** Member profile; an asOf search returns its latest* fields as they stood on that date. */
+export const MemberSchema = RawMemberSchema.extend({
+  partyId: z.string().optional().describe('Decimal partyId from latestParty.id; absent if null.'),
+  constituencyId: z
+    .string()
+    .optional()
+    .describe('Decimal constituencyId from membershipFromId when house is 1.'),
+})
   .describe('Complete published member metadata.')
   .meta({ id: 'Member' });
+/** Keep verbatim member integers and attach decimal join keys where upstream supplies them. */
+export function toMemberRecord(raw: z.infer<typeof RawMemberSchema>): z.infer<typeof MemberSchema> {
+  const partyId = raw.latestParty != null ? String(raw.latestParty.id) : undefined;
+  const constituencyId =
+    raw.latestHouseMembership?.house === 1 && raw.latestHouseMembership.membershipFromId != null
+      ? String(raw.latestHouseMembership.membershipFromId)
+      : undefined;
+  return {
+    ...raw,
+    ...(partyId !== undefined ? { partyId } : {}),
+    ...(constituencyId !== undefined ? { constituencyId } : {}),
+  };
+}
 /** One whole biography period, retaining representation-specific constituency dates. */
 export const BiographyPeriodSchema = z
   .object({

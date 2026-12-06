@@ -1762,4 +1762,44 @@ describe('ukparl_get_committee', () => {
       disposeParliamentHttp();
     }
   });
+
+  it('emits MemberInfo.memberId and PublicationSummary.publicationId on both surfaces and documents publication_types discovery', async () => {
+    installCommittees((url) =>
+      url.pathname.endsWith('/Members') ? page([membership()]) : page([publication()]),
+    );
+    const membersResult = await runToolContract(ukparlGetCommittee, {
+      mode: 'members',
+      committeeId: '11',
+    });
+    expect(membersResult.isError).not.toBe(true);
+    const memberInfo = (
+      membersResult.structuredContent as {
+        items: { entities: Record<string, unknown>[] }[];
+      }
+    ).items[0]!.entities.find((node) => node.kind === 'MemberInfo');
+    expect(memberInfo).toMatchObject({ mnisId: 99, memberId: '99' });
+    expect(renderedPayload(text(membersResult))).toEqual(
+      JSON.parse(JSON.stringify(membersResult.structuredContent)),
+    );
+    const pubResult = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      committeeId: '11',
+    });
+    expect(pubResult.isError).not.toBe(true);
+    const pubSummary = (
+      pubResult.structuredContent as {
+        items: { entities: Record<string, unknown>[] }[];
+      }
+    ).items[0]!.entities.find((node) => node.kind === 'PublicationSummary');
+    expect(pubSummary).toMatchObject({ id: 52, publicationId: '52' });
+    expect(renderedPayload(text(pubResult))).toEqual(
+      JSON.parse(JSON.stringify(pubResult.structuredContent)),
+    );
+    expect(ukparlGetCommittee.input.shape.publicationTypeIds.description).toContain(
+      'ukparl_lookup_reference',
+    );
+    expect(ukparlGetCommittee.input.shape.publicationTypeIds.description).toContain(
+      'publication_types',
+    );
+  });
 });

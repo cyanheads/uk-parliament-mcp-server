@@ -80,7 +80,7 @@ const SelectionShape = {
       z.array(IdSchema).optional(),
     )
     .describe(
-      'Publications only: positive publication type IDs, serialized as repeated parameters.',
+      'Publications only: positive publication type IDs from ukparl_lookup_reference topic=publication_types, serialized as repeated parameters.',
     ),
   publishedFrom: optionalText(DateSchema).describe('Publications starting on/after this ISO date.'),
   publishedTo: optionalText(DateSchema).describe('Publications starting on/before this ISO date.'),

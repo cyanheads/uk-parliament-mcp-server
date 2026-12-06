@@ -389,4 +389,48 @@ describe('ukparl_search_members', () => {
     });
     expect(text(changed)).toContain(hint);
   });
+
+  it('emits string partyId and House-1-only constituencyId on both surfaces beside verbatim integers', async () => {
+    const commons = {
+      id: 4602,
+      nameDisplayAs: 'Wera Hobhouse',
+      latestParty: { id: 17, name: 'Liberal Democrat', abbreviation: 'LD' },
+      latestHouseMembership: { house: 1, membershipFrom: 'Bath', membershipFromId: 3895 },
+    };
+    const lords = {
+      id: 214,
+      nameDisplayAs: 'Lord Foster of Bath',
+      latestParty: { id: 17, name: 'Liberal Democrat', abbreviation: 'LD' },
+      latestHouseMembership: { house: 2, membershipFrom: 'Life peer', membershipFromId: 4 },
+    };
+    const nullParty = {
+      id: 1081,
+      nameDisplayAs: 'Winston Churchill',
+      latestParty: null,
+      latestHouseMembership: { house: null, membershipFrom: null, membershipFromId: null },
+    };
+    installMembers(() => page([commons, lords, nullParty]));
+    const result = await runToolContract(ukparlSearchMembers, {});
+    expect(result.isError).not.toBe(true);
+    const items = Reflect.get(result.structuredContent!, 'items') as Record<string, unknown>[];
+    expect(items[0]).toMatchObject({
+      memberId: '4602',
+      id: 4602,
+      partyId: '17',
+      constituencyId: '3895',
+      latestParty: { id: 17 },
+      latestHouseMembership: { house: 1, membershipFromId: 3895 },
+    });
+    expect(items[1]).toMatchObject({
+      memberId: '214',
+      id: 214,
+      partyId: '17',
+      latestHouseMembership: { house: 2, membershipFromId: 4 },
+    });
+    expect(items[1]).not.toHaveProperty('constituencyId');
+    expect(items[2]).toMatchObject({ memberId: '1081', id: 1081, latestParty: null });
+    expect(items[2]).not.toHaveProperty('partyId');
+    expect(items[2]).not.toHaveProperty('constituencyId');
+    expect(renderedPayload(text(result)).items).toEqual(items);
+  });
 });

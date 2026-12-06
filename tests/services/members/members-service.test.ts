@@ -126,4 +126,142 @@ describe('MembersService network adapters', () => {
     expect(await getMembers().profile(call, '77')).toBeUndefined();
     await expect(getMembers().profile(call, '78')).rejects.toThrow('contract');
   });
+
+  it('derives string partyId and House-1-only constituencyId while preserving verbatim integers', async () => {
+    const commons4602 = {
+      id: 4602,
+      nameListAs: 'Hobhouse, Wera',
+      nameDisplayAs: 'Wera Hobhouse',
+      nameFullTitle: 'Wera Hobhouse MP',
+      nameAddressAs: 'Wera Hobhouse',
+      latestParty: {
+        id: 17,
+        name: 'Liberal Democrat',
+        abbreviation: 'LD',
+        backgroundColour: 'fc7d0b',
+        foregroundColour: 'FFFFFF',
+        isLordsMainParty: true,
+        isLordsSpiritualParty: false,
+        governmentType: null,
+        isIndependentParty: false,
+      },
+      gender: 'F',
+      latestHouseMembership: {
+        membershipFrom: 'Bath',
+        membershipFromId: 3895,
+        house: 1,
+        membershipStartDate: '2017-06-08T00:00:00',
+        membershipEndDate: null,
+        membershipEndReason: null,
+        membershipEndReasonNotes: null,
+        membershipEndReasonId: null,
+        membershipStatus: {
+          statusIsActive: true,
+          statusDescription: 'Current Member',
+          statusNotes: null,
+          statusId: 0,
+          status: 0,
+          statusStartDate: '2024-07-04T00:00:00',
+        },
+      },
+      thumbnailUrl: 'https://members-api.parliament.uk/api/Members/4602/Thumbnail',
+    };
+    const lords214 = {
+      id: 214,
+      nameListAs: 'Foster of Bath, L.',
+      nameDisplayAs: 'Lord Foster of Bath',
+      nameFullTitle: 'The Rt Hon. the Lord Foster of Bath',
+      nameAddressAs: null,
+      latestParty: commons4602.latestParty,
+      gender: 'M',
+      latestHouseMembership: {
+        membershipFrom: 'Life peer',
+        membershipFromId: 4,
+        house: 2,
+        membershipStartDate: '2015-10-07T00:00:00',
+        membershipEndDate: null,
+        membershipEndReason: null,
+        membershipEndReasonNotes: null,
+        membershipEndReasonId: null,
+        membershipStatus: {
+          statusIsActive: true,
+          statusDescription: 'Current Member',
+          statusNotes: null,
+          statusId: 0,
+          status: 0,
+          statusStartDate: '2015-10-07T00:00:00',
+        },
+      },
+      thumbnailUrl: 'https://members-api.parliament.uk/api/Members/214/Thumbnail',
+    };
+    const historical1081 = {
+      id: 1081,
+      nameListAs: 'Churchill, Winston',
+      nameDisplayAs: 'Winston Churchill',
+      nameFullTitle: 'Winston Churchill',
+      nameAddressAs: '',
+      latestParty: null,
+      gender: 'M',
+      latestHouseMembership: {
+        membershipFrom: null,
+        membershipFromId: null,
+        house: null,
+        membershipStartDate: null,
+        membershipEndDate: null,
+        membershipEndReason: null,
+        membershipEndReasonNotes: null,
+        membershipEndReasonId: null,
+        membershipStatus: null,
+      },
+      thumbnailUrl: 'https://members-api.parliament.uk/api/Members/1081/Thumbnail',
+    };
+    const commonsNullSeat = {
+      id: 9999,
+      nameDisplayAs: 'Sparse Commons MP',
+      latestHouseMembership: { house: 1, membershipFromId: null },
+    };
+    installMembers((url) =>
+      url.pathname === '/api/Members/4602'
+        ? { value: commons4602, links: [] }
+        : url.pathname === '/api/Members/214'
+          ? { value: lords214, links: [] }
+          : url.pathname === '/api/Members/SearchHistorical'
+            ? page([historical1081])
+            : page([commons4602, lords214, commonsNullSeat]),
+    );
+    using call = getParliamentHttp().beginCall(createMockContext());
+    const mp = (await getMembers().profile(call, '4602'))!.data.value!;
+    expect(mp).toMatchObject({
+      id: 4602,
+      partyId: '17',
+      constituencyId: '3895',
+      latestParty: { id: 17 },
+      latestHouseMembership: { house: 1, membershipFromId: 3895 },
+    });
+    const peer = (await getMembers().profile(call, '214'))!.data.value!;
+    expect(peer).toMatchObject({
+      id: 214,
+      partyId: '17',
+      latestHouseMembership: { house: 2, membershipFromId: 4 },
+    });
+    expect(peer).not.toHaveProperty('constituencyId');
+    const hist = (
+      await getMembers().search(
+        call,
+        { currentOnly: false, asOf: '1950-01-01', name: 'Churchill' },
+        0,
+        10,
+      )
+    ).data.items![0]!.value!;
+    expect(hist.id).toBe(1081);
+    expect(hist.latestParty).toBeNull();
+    expect(hist).not.toHaveProperty('partyId');
+    expect(hist).not.toHaveProperty('constituencyId');
+    const search = (await getMembers().search(call, { currentOnly: false }, 0, 10)).data.items!;
+    expect(search[0]!.value).toMatchObject({ partyId: '17', constituencyId: '3895' });
+    expect(search[1]!.value).toMatchObject({ partyId: '17' });
+    expect(search[1]!.value).not.toHaveProperty('constituencyId');
+    expect(search[2]!.value).not.toHaveProperty('partyId');
+    expect(search[2]!.value).not.toHaveProperty('constituencyId');
+  });
 });

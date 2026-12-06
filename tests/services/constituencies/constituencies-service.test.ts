@@ -5,12 +5,14 @@
 import { z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext } from '@cyanheads/mcp-ts-core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   disposeConstituencies,
   getConstituencies,
 } from '@/services/constituencies/constituencies-service.js';
 import {
+  CONSTITUENCY_AREAS,
+  ConstituencyAreaSchema,
   ConstituencyRecordSchema,
   ElectionResultRecordSchema,
   RepresentationRecordSchema,
@@ -19,7 +21,7 @@ import {
   disposeParliamentHttp,
   getParliamentHttp,
 } from '@/services/parliament-http/parliament-http-service.js';
-import { capture, installConstituencies } from './constituencies-fixtures.js';
+import { browseCapture, capture, installConstituencies } from './constituencies-fixtures.js';
 
 const BASE = '/api/Location/Constituency';
 const mismatch = {
@@ -381,5 +383,149 @@ describe('constituency record schemas', () => {
       'MemberLink',
       'Party',
     ]);
+  });
+});
+
+describe('ConstituenciesService member join keys and area browse', () => {
+  it('emits string partyId and House-1-only constituencyId on members inside search and representations', async () => {
+    installConstituencies();
+    using call = beginCall();
+    const search = await getConstituencies().search(call, 'Bath', 0, 10);
+    expect(search.records[0]!.currentRepresentation!.member).toMatchObject({
+      id: 4602,
+      partyId: '17',
+      constituencyId: '3895',
+      latestParty: { id: 17 },
+      latestHouseMembership: { house: 1, membershipFromId: 3895 },
+    });
+    const reps = await getConstituencies().representations(call, '3308');
+    expect(reps!.records[0]!.member).toMatchObject({
+      id: 4602,
+      partyId: '17',
+      constituencyId: '3895',
+    });
+    expect(reps!.records[2]!.member).toMatchObject({
+      id: 214,
+      partyId: '17',
+      latestHouseMembership: { house: 2, membershipFromId: 4 },
+    });
+    expect(reps!.records[2]!.member).not.toHaveProperty('constituencyId');
+  });
+
+  it.each([
+    ['Scotland', '/api/Location/Browse/Country/Scotland', 57, 'Aberdeen North'],
+    ['Wales', '/api/Location/Browse/Country/Wales', 32, 'Aberafan Maesteg'],
+    ['Northern Ireland', '/api/Location/Browse/Country/Northern%20Ireland', 18, 'Belfast East'],
+  ] as const)(
+    'browses %s with URL-encoded country path, region: null, and no detail-only fields',
+    async (area, route, count, firstName) => {
+      const requests = installConstituencies();
+      using call = beginCall();
+      const result = await getConstituencies().browse(call, area);
+      expect(requests.map((url) => url.pathname)).toEqual([route]);
+      expect(result.source.url).toBe(`https://members-api.parliament.uk${route}`);
+      expect(result.records).toHaveLength(count);
+      expect(result.records[0]).toEqual({
+        constituencyId: expect.any(String),
+        name: firstName,
+        country: area,
+        region: null,
+      });
+      for (const field of ['startDate', 'endDate', 'currentRepresentation', 'links'])
+        expect(result.records[0]).not.toHaveProperty(field);
+    },
+  );
+
+  it('normalizes case and whitespace for all 13 areas and rejects unknown names', () => {
+    for (const area of CONSTITUENCY_AREAS) {
+      expect(ConstituencyAreaSchema.parse(`  ${area.toLowerCase().replaceAll(' ', '   ')}  `)).toBe(
+        area,
+      );
+      expect(ConstituencyAreaSchema.parse(area.toUpperCase())).toBe(area);
+    }
+    for (const bad of ['Narnia', 'United Kingdom', 'Great Britain'])
+      expect(ConstituencyAreaSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it('browses an English region with country England and its region name', async () => {
+    const requests = installConstituencies();
+    using call = beginCall();
+    const result = await getConstituencies().browse(call, 'Yorkshire and The Humber');
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/Location/Browse/Region/Yorkshire%20and%20The%20Humber',
+    ]);
+    expect(result.records).toHaveLength(54);
+    expect(result.records[0]).toEqual({
+      constituencyId: '3889',
+      name: 'Barnsley North',
+      country: 'England',
+      region: 'Yorkshire and The Humber',
+    });
+  });
+
+  it('browses England across /Country/England and all nine regions sorted by name', async () => {
+    const requests = installConstituencies();
+    using call = beginCall();
+    const result = await getConstituencies().browse(call, 'England');
+    expect(requests).toHaveLength(10);
+    expect(requests[0]!.pathname).toBe('/api/Location/Browse/Country/England');
+    expect(result.source.url).toBe(
+      'https://members-api.parliament.uk/api/Location/Browse/Country/England',
+    );
+    expect(result.records).toHaveLength(543);
+    const names = result.records.map((r) => String(r.name));
+    expect(names).toEqual(names.toSorted((a, b) => a.localeCompare(b, 'en')));
+    expect(
+      result.records.every((r) => r.country === 'England' && typeof r.region === 'string'),
+    ).toBe(true);
+  });
+
+  it('returns an empty list when childContexts is empty and fails malformed Browse payloads as contract mismatch', async () => {
+    const emptyScotland = browseCapture('/api/Location/Browse/Country/Scotland');
+    emptyScotland.value.childContexts = [];
+    installConstituencies({
+      '/api/Location/Browse/Country/Scotland': { status: 200, body: emptyScotland },
+    });
+    using okCall = beginCall();
+    expect((await getConstituencies().browse(okCall, 'Scotland')).records).toEqual([]);
+
+    const nullChildren = browseCapture('/api/Location/Browse/Country/Scotland') as unknown as {
+      value: { childContexts: unknown };
+    };
+    nullChildren.value.childContexts = null;
+    const wrongType = browseCapture('/api/Location/Browse/Country/Scotland');
+    wrongType.value.childContexts[0]!.typeName = 'Region';
+    const badEnglandChild = browseCapture('/api/Location/Browse/Country/England');
+    badEnglandChild.value.childContexts[0]!.typeName = 'Constituency';
+    for (const [area, route, body] of [
+      ['Scotland', '/api/Location/Browse/Country/Scotland', { value: null, links: [] }],
+      ['Scotland', '/api/Location/Browse/Country/Scotland', nullChildren],
+      ['Scotland', '/api/Location/Browse/Country/Scotland', wrongType],
+      ['England', '/api/Location/Browse/Country/England', badEnglandChild],
+    ] as const) {
+      installConstituencies({ [route]: { status: 200, body } });
+      using call = beginCall();
+      await expect(getConstituencies().browse(call, area)).rejects.toMatchObject(mismatch);
+    }
+  });
+
+  it('rejects England browse cleanly when /Country/England or any of its nine region routes fails', async () => {
+    for (const [route, status, expectedReason] of [
+      ['/api/Location/Browse/Country/England', 404, 'http_route_missing'],
+      ['/api/Location/Browse/Country/England', 500, 'http_server_error'],
+      ['/api/Location/Browse/Region/London', 404, 'http_route_missing'],
+      ['/api/Location/Browse/Region/North%20East', 500, 'http_server_error'],
+    ] as const) {
+      vi.useFakeTimers();
+      installConstituencies({ [route]: { status, body: 'error' } });
+      using call = beginCall();
+      const rejected = expect(getConstituencies().browse(call, 'England')).rejects.toMatchObject({
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        data: { reason: expectedReason },
+      });
+      await vi.runAllTimersAsync();
+      await rejected;
+      vi.useRealTimers();
+    }
   });
 });

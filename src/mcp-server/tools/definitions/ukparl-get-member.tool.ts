@@ -55,6 +55,10 @@ const ItemSchema = z
     z
       .object({
         kind: z.literal('role').describe('Whole biography period.'),
+        constituencyId: z
+          .string()
+          .optional()
+          .describe('Constituency ID (representations and electionsContested only).'),
         value: BiographyPeriodSchema,
       })
       .describe('Selected role period.'),
@@ -165,7 +169,7 @@ interface Payload {
 /** Retrieve exactly one member subsection with complete, independently paged source data. */
 export const ukparlGetMember = tool('ukparl_get_member', {
   description:
-    'Retrieve a member profile, roles, committee seats, official contact information, registered interests or recorded voting history. Roles without category lists available biography categories; select category to page whole periods; a representations or electionsContested value.id is a constituencyId for ukparl_get_constituency. Interests and voting require an explicit House. Committee person IDs differ from member IDs. Voting uses native 20-row pages and reports recorded lobby and teller facts, without lifetime participation metrics. Follow collection cursors with unchanged selectors; use contentCursor to reconstruct oversized records.',
+    'Retrieve a member profile, roles, committee seats, official contact information, registered interests or recorded voting history. Roles without category lists available biography categories; select category to page whole periods; representations and electionsContested rows include constituencyId for ukparl_get_constituency. Interests and voting require an explicit House. Committee person IDs differ from member IDs. Voting uses native 20-row pages and reports recorded lobby and teller facts, without lifetime participation metrics. Follow collection cursors with unchanged selectors; use contentCursor to reconstruct oversized records.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     memberId: IdSchema.describe('Members API decimal identifier from ukparl_search_members.'),
@@ -518,9 +522,13 @@ export const ukparlGetMember = tool('ukparl_get_member', {
               'The source did not supply this biography category; its history is unknown.';
           else {
             total = values.length;
-            rows = values
-              .slice(cursor.offset, cursor.offset + limit)
-              .map((value) => ({ kind: 'role', value }));
+            const withConstituencyId =
+              input.category === 'representations' || input.category === 'electionsContested';
+            rows = values.slice(cursor.offset, cursor.offset + limit).map((value) => ({
+              kind: 'role',
+              ...(withConstituencyId ? { constituencyId: String(value.id) } : {}),
+              value,
+            }));
           }
         }
       } else if (input.section === 'contact') {

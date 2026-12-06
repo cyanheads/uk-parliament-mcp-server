@@ -21,7 +21,7 @@ import {
   page,
   withFullMembersQueue,
 } from '../services/members/members-fixtures.js';
-import { text } from './rendered-payload.js';
+import { renderedPayload, text } from './rendered-payload.js';
 
 function installSection(value: unknown) {
   return installMembers((url) =>
@@ -813,5 +813,131 @@ describe('ukparl_get_member', () => {
       applied: { limit: 50 },
       cap: 50,
     });
+  });
+
+  it('emits string partyId and House-1-only constituencyId on profile records on both surfaces', async () => {
+    const commons = {
+      id: 4602,
+      nameDisplayAs: 'Wera Hobhouse',
+      latestParty: { id: 17, name: 'Liberal Democrat', abbreviation: 'LD' },
+      latestHouseMembership: { house: 1, membershipFrom: 'Bath', membershipFromId: 3895 },
+    };
+    const lords = {
+      id: 214,
+      nameDisplayAs: 'Lord Foster of Bath',
+      latestParty: { id: 17, name: 'Liberal Democrat', abbreviation: 'LD' },
+      latestHouseMembership: { house: 2, membershipFrom: 'Life peer', membershipFromId: 4 },
+    };
+    installMembers((url) => ({
+      value: url.pathname.endsWith('/4602') ? commons : lords,
+      links: [],
+    }));
+    const mp = await runToolContract(ukparlGetMember, { memberId: '4602', section: 'profile' });
+    expect(mp.isError).not.toBe(true);
+    expect(mp.structuredContent).toMatchObject({
+      record: {
+        kind: 'profile',
+        value: {
+          id: 4602,
+          partyId: '17',
+          constituencyId: '3895',
+          latestParty: { id: 17 },
+          latestHouseMembership: { house: 1, membershipFromId: 3895 },
+        },
+      },
+    });
+    expect(renderedPayload(text(mp))).toEqual(JSON.parse(JSON.stringify(mp.structuredContent)));
+    const peer = await runToolContract(ukparlGetMember, { memberId: '214', section: 'profile' });
+    expect(peer.isError).not.toBe(true);
+    const peerValue = (peer.structuredContent as { record: { value: Record<string, unknown> } })
+      .record.value;
+    expect(peerValue).toMatchObject({
+      id: 214,
+      partyId: '17',
+      latestHouseMembership: { house: 2, membershipFromId: 4 },
+    });
+    expect(peerValue).not.toHaveProperty('constituencyId');
+    expect(renderedPayload(text(peer))).toEqual(JSON.parse(JSON.stringify(peer.structuredContent)));
+    expect(text(peer)).not.toContain('"constituencyId"');
+  });
+
+  it('emits constituencyId on roles representations and electionsContested only', async () => {
+    const biography = {
+      representations: [
+        {
+          constituencyStart: '2024-05-31T00:00:00',
+          constituencyEnd: null,
+          house: 1,
+          name: 'Bath',
+          id: 3895,
+          startDate: '2024-07-04T00:00:00',
+          endDate: null,
+          additionalInfo: 'Elected 1 time',
+          additionalInfoLink: null,
+        },
+        {
+          constituencyStart: '2010-04-13T00:00:00',
+          constituencyEnd: '2024-05-30T00:00:00',
+          house: 1,
+          name: 'Bath',
+          id: 3308,
+          startDate: '2017-06-08T00:00:00',
+          endDate: '2024-05-30T00:00:00',
+          additionalInfo: 'Elected 2 times',
+          additionalInfoLink: null,
+        },
+      ],
+      electionsContested: [
+        {
+          house: 1,
+          name: 'North East Somerset',
+          id: 3645,
+          startDate: '2015-05-07T00:00:00',
+          endDate: null,
+          additionalInfo: null,
+          additionalInfoLink: null,
+        },
+      ],
+      houseMemberships: [{ house: 1, name: 'Commons', id: 1, startDate: '2017-06-08T00:00:00' }],
+      oppositionPosts: [{ house: 1, name: 'Spokesperson', id: 1255 }],
+      partyAffiliations: [{ house: 1, name: 'Liberal Democrat', id: 17 }],
+      committeeMemberships: [{ house: 1, name: 'Panel of Chairs', id: 11 }],
+    };
+    installSection(biography);
+    for (const [category, expectedIds] of [
+      ['representations', ['3895', '3308']],
+      ['electionsContested', ['3645']],
+    ] as const) {
+      const result = await runToolContract(ukparlGetMember, {
+        memberId: '77',
+        section: 'roles',
+        category,
+      });
+      expect(result.isError).not.toBe(true);
+      const items = (result.structuredContent as { items: Record<string, unknown>[] }).items;
+      expect(items.map((item) => item.constituencyId)).toEqual(expectedIds);
+      expect(items.map((item) => (item.value as { id: number }).id)).toEqual(
+        expectedIds.map(Number),
+      );
+      expect(renderedPayload(text(result))).toEqual(
+        JSON.parse(JSON.stringify(result.structuredContent)),
+      );
+    }
+    for (const category of [
+      'houseMemberships',
+      'oppositionPosts',
+      'partyAffiliations',
+      'committeeMemberships',
+    ] as const) {
+      const result = await runToolContract(ukparlGetMember, {
+        memberId: '77',
+        section: 'roles',
+        category,
+      });
+      expect(result.isError).not.toBe(true);
+      const items = (result.structuredContent as { items: Record<string, unknown>[] }).items;
+      for (const item of items) expect(item).not.toHaveProperty('constituencyId');
+      expect(text(result)).not.toContain('"constituencyId"');
+    }
   });
 });

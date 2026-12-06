@@ -392,9 +392,9 @@ export function installCommittees(route: (url: URL) => unknown | Response) {
   return requests;
 }
 /**
- * Invert typed relationships without importing a production normalizer or raw schema. A file's
- * `apiRoute` is derived from its record IDs rather than read from the source, so it is skipped here
- * and asserted directly where it matters.
+ * Invert typed relationships without importing a production normalizer or raw schema. Derived fields
+ * (`apiRoute`, `MemberInfo.memberId`, `PublicationSummary.publicationId`) are skipped here and
+ * asserted directly where they matter.
  */
 export function reconstruct(record: z.infer<typeof CommitteeRecordSchema>): unknown {
   const nodes = new Map(record.entities.map((node) => [node.sourcePath, node]));
@@ -409,7 +409,12 @@ export function reconstruct(record: z.infer<typeof CommitteeRecordSchema>): unkn
       Object.entries(node)
         .filter(
           ([key, value]) =>
-            key !== 'kind' && key !== 'sourcePath' && key !== 'apiRoute' && value !== undefined,
+            key !== 'kind' &&
+            key !== 'sourcePath' &&
+            key !== 'apiRoute' &&
+            !(node.kind === 'MemberInfo' && key === 'memberId') &&
+            !(node.kind === 'PublicationSummary' && key === 'publicationId') &&
+            value !== undefined,
         )
         .map(([key, value]) => {
           if (key.endsWith('Paths'))

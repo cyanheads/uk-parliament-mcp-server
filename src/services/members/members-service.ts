@@ -16,10 +16,11 @@ import {
   ContactSchema,
   DepartmentSchema,
   InterestCategorySchema,
-  MemberSchema,
   memberSearchSchema,
   memberValueSchema,
   PartySchema,
+  RawMemberSchema,
+  toMemberRecord,
   VoteSchema,
 } from './member-models.js';
 
@@ -40,7 +41,7 @@ export class MembersService {
   }
 
   /** Search omits IsCurrentMember entirely for the all-members selection. */
-  search(call: ParliamentCall, input: MemberSearch, offset: number, take: number) {
+  async search(call: ParliamentCall, input: MemberSearch, offset: number, take: number) {
     const historical = Boolean(input.asOf);
     const query = historical
       ? { name: input.name, dateToSearchFor: input.asOf, skip: offset, take }
@@ -53,26 +54,48 @@ export class MembersService {
           skip: offset,
           take,
         };
-    return this.http.get(
+    const response = await this.http.get(
       call,
       'members',
       historical ? '/api/Members/SearchHistorical' : '/api/Members/Search',
-      memberSearchSchema(MemberSchema),
+      memberSearchSchema(RawMemberSchema),
       query,
       historical
         ? ['name', 'dateToSearchFor', 'skip', 'take']
         : ['Name', 'Location', 'PartyId', 'House', 'IsCurrentMember', 'skip', 'take'],
     );
+    return {
+      ...response,
+      data: {
+        ...response.data,
+        ...(response.data.items != null
+          ? {
+              items: response.data.items.map((item) => ({
+                ...item,
+                ...(item.value != null ? { value: toMemberRecord(item.value) } : {}),
+              })),
+            }
+          : {}),
+      },
+    };
   }
 
   /** Missing profile is a successful absence; transport and validation failures still propagate. */
-  profile(call: ParliamentCall, memberId: string) {
-    return this.http.find(
+  async profile(call: ParliamentCall, memberId: string) {
+    const response = await this.http.find(
       call,
       'members',
       `/api/Members/${memberId}`,
-      memberValueSchema(MemberSchema),
+      memberValueSchema(RawMemberSchema),
     );
+    if (!response) return;
+    return {
+      ...response,
+      data: {
+        ...response.data,
+        ...(response.data.value != null ? { value: toMemberRecord(response.data.value) } : {}),
+      },
+    };
   }
   /** Fetch the whole biography once; preserve null categories rather than fabricating empty history. */
   biography(call: ParliamentCall, memberId: string) {

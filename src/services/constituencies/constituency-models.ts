@@ -11,15 +11,60 @@ import {
   memberSearchSchema,
   memberValueSchema,
   PartySchema,
+  RawMemberSchema,
+  toMemberRecord,
 } from '@/services/members/member-models.js';
 
 const text = z.string().nullish();
 const integer = z.number().int().nullish();
 const flag = z.boolean().nullish();
 
+/** UK nations outside England; Browse `/Country/{name}` returns constituencies directly. */
+export const NON_ENGLISH_NATIONS = ['Northern Ireland', 'Scotland', 'Wales'] as const;
+/** English regions; Browse `/Region/{name}` returns constituencies directly. */
+export const ENGLISH_REGIONS = [
+  'East Midlands',
+  'East of England',
+  'London',
+  'North East',
+  'North West',
+  'South East',
+  'South West',
+  'West Midlands',
+  'Yorkshire and The Humber',
+] as const;
+/** Canonical UK nations and English regions accepted by `ukparl_get_constituency` `area`. */
+export const CONSTITUENCY_AREAS = ['England', ...NON_ENGLISH_NATIONS, ...ENGLISH_REGIONS] as const;
+/** Canonical UK nation or English region name. */
+export type ConstituencyArea = (typeof CONSTITUENCY_AREAS)[number];
+const AREA_BY_KEY = new Map<string, ConstituencyArea>(
+  CONSTITUENCY_AREAS.map((area) => [area.toLowerCase(), area]),
+);
+/** Case- and whitespace-insensitive nation/region selector; unknown values fail before I/O. */
+export const ConstituencyAreaSchema = z.preprocess((value) => {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().replace(/\s+/g, ' ').toLowerCase();
+  return AREA_BY_KEY.get(normalized) ?? value;
+}, z.enum(CONSTITUENCY_AREAS));
+
+const RawBrowseContextSchema = z.object({
+  id: z.number().int(),
+  name: text,
+  type: integer,
+  typeName: text,
+});
+/** `/Location/Browse/{Country|Region}/{name}` wrapper. */
+export const BrowseLocationRawSchema = memberValueSchema(
+  z.object({
+    context: RawBrowseContextSchema.nullish(),
+    parentContext: RawBrowseContextSchema.nullish(),
+    childContexts: z.array(RawBrowseContextSchema).nullish(),
+  }),
+);
+
 /** Source representation: a member wrapper and the House membership period for this seat. */
 const RawRepresentationSchema = z.object({
-  member: memberValueSchema(MemberSchema).nullish(),
+  member: memberValueSchema(RawMemberSchema).nullish(),
   representation: HouseMembershipSchema.nullish(),
 });
 type RawRepresentation = z.infer<typeof RawRepresentationSchema>;
@@ -104,6 +149,12 @@ export const ConstituencyRecordSchema = z
   .object({
     constituencyId: z.string().describe('Each boundary set has its own (Bath 3895 and 3308).'),
     name: text.describe('Constituency name.'),
+    country: z.string().optional().describe('Nation (area search only).'),
+    region: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('English region (area search only); null outside England.'),
     startDate: text.describe('Source date the constituency came into being.'),
     endDate: text.describe('Source date it was abolished; null while current.'),
     currentRepresentation: RepresentationRecordSchema.nullish().describe(
@@ -167,7 +218,8 @@ export function toRepresentationRecord({
   representation,
 }: RawRepresentation): RepresentationRecord {
   // A null wrapper and a null value both read as a null member; an absent one stays absent.
-  const profile = member === null ? null : member?.value;
+  const rawProfile = member === null ? null : member?.value;
+  const profile = rawProfile == null ? rawProfile : toMemberRecord(rawProfile);
   return {
     ...(profile && { memberId: String(profile.id) }),
     ...(profile !== undefined && { member: profile }),

@@ -7,6 +7,7 @@ import {
   getParliamentHttp,
   initParliamentHttp,
 } from '@/services/parliament-http/parliament-http-service.js';
+import browseCaptures from './members-browse-captures.json' with { type: 'json' };
 import captures from './members-location-captures.json' with { type: 'json' };
 
 /**
@@ -15,8 +16,11 @@ import captures from './members-location-captures.json' with { type: 'json' };
  * each keep the first two of their ten rows.
  */
 type Captures = typeof captures;
+type BrowseCaptures = typeof browseCaptures;
 /** A captured request path and query. */
 export type CaptureRoute = keyof Captures;
+/** A captured Browse request path. */
+export type BrowseCaptureRoute = keyof BrowseCaptures;
 /** A routed response: a capture, or a test's own status and body. */
 export interface RoutedResponse {
   body?: unknown;
@@ -28,6 +32,11 @@ export function capture<R extends CaptureRoute>(route: R): Captures[R]['body'] {
   return structuredClone(captures[route].body);
 }
 
+/** A fresh, mutable copy of one captured Browse body. */
+export function browseCapture<R extends BrowseCaptureRoute>(route: R): BrowseCaptures[R]['body'] {
+  return structuredClone(browseCaptures[route].body);
+}
+
 /**
  * Install the real transport and service, replacing only the HTTP exchange. `overrides` replace or add
  * routes; any other unrouted request fails the test.
@@ -36,6 +45,7 @@ export function installConstituencies(overrides: Record<string, RoutedResponse> 
   const requests: URL[] = [];
   const routes = new Map<string, RoutedResponse>([
     ...Object.entries(captures),
+    ...Object.entries(browseCaptures),
     ...Object.entries(overrides),
   ]);
   initParliamentHttp({

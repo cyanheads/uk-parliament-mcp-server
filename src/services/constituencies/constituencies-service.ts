@@ -11,12 +11,15 @@ import {
 } from '@/services/parliament-http/parliament-http-service.js';
 import type { Source } from '@/services/parliament-http/parliament-models.js';
 import {
+  BrowseLocationRawSchema,
+  type ConstituencyArea,
   ConstituencyItemRawSchema,
   type ConstituencyRecord,
   ConstituencySearchRawSchema,
   ElectionResultItemRawSchema,
   ElectionResultListRawSchema,
   type ElectionResultRecord,
+  NON_ENGLISH_NATIONS,
   RepresentationListRawSchema,
   type RepresentationRecord,
   toConstituencyRecord,
@@ -27,6 +30,14 @@ import {
 /** Largest page `/Constituency/Search` serves; a larger `take` still returns at most 20 rows. */
 export const CONSTITUENCY_SEARCH_TAKE_MAX = 20;
 const BASE = '/api/Location/Constituency';
+const BROWSE_BASE = '/api/Location/Browse';
+const NON_ENGLISH_SET = new Set<string>(NON_ENGLISH_NATIONS);
+
+/** Current constituencies read from Browse for a nation or English region, unpaged. */
+export interface ConstituencyBrowseResult {
+  records: ConstituencyRecord[];
+  source: Source;
+}
 
 /** One search page in source order, with the source's own match total. */
 export interface ConstituencySearchPage {
@@ -102,6 +113,72 @@ export class ConstituenciesService {
       return toConstituencyRecord(value, links);
     });
     return { records, total: totalResults, resultType, source: response.source };
+  }
+
+  /**
+   * Current constituencies within a UK nation or English region from `/api/Location/Browse`.
+   * England expands `/Country/England` across its nine `/Region/{name}` routes and sorts
+   * deterministically by `name` (tie-break `constituencyId`).
+   */
+  async browse(call: ParliamentCall, area: ConstituencyArea): Promise<ConstituencyBrowseResult> {
+    const readChildren = async (
+      kind: 'Country' | 'Region',
+      name: string,
+      expectedType: 'Constituency' | 'Region',
+    ) => {
+      const response = await this.http.get(
+        call,
+        'members',
+        `${BROWSE_BASE}/${kind}/${encodeURIComponent(name)}`,
+        BrowseLocationRawSchema,
+      );
+      const children = response.data.value?.childContexts;
+      if (!children)
+        throw contractMismatch(`Members API returned no childContexts for ${kind} ${name}.`);
+      for (const child of children)
+        if (child.typeName !== expectedType)
+          throw contractMismatch(
+            `Members API returned unexpected child typeName ${JSON.stringify(child.typeName)} under ${kind} ${name}; expected ${expectedType}.`,
+          );
+      return { children, source: response.source };
+    };
+    const toBrowseRow = (
+      child: { id: number; name?: string | null | undefined },
+      country: string,
+      region: string | null,
+    ): ConstituencyRecord => ({
+      constituencyId: String(child.id),
+      ...(child.name !== undefined ? { name: child.name } : {}),
+      country,
+      region,
+    });
+    if (NON_ENGLISH_SET.has(area)) {
+      const { children, source } = await readChildren('Country', area, 'Constituency');
+      return { records: children.map((child) => toBrowseRow(child, area, null)), source };
+    }
+    if (area !== 'England') {
+      const { children, source } = await readChildren('Region', area, 'Constituency');
+      return { records: children.map((child) => toBrowseRow(child, 'England', area)), source };
+    }
+    const { children: regions, source } = await readChildren('Country', 'England', 'Region');
+    const regionNames = regions.map((region) => {
+      if (!region.name?.trim())
+        throw contractMismatch('Members API returned an English region with no name.');
+      return region.name;
+    });
+    const perRegion = await Promise.all(
+      regionNames.map(async (regionName) => {
+        const { children } = await readChildren('Region', regionName, 'Constituency');
+        return children.map((child) => toBrowseRow(child, 'England', regionName));
+      }),
+    );
+    const records = perRegion.flat().sort((a, b) => {
+      const byName = (a.name ?? '').localeCompare(b.name ?? '', 'en');
+      return byName !== 0
+        ? byName
+        : a.constituencyId.localeCompare(b.constituencyId, 'en', { numeric: true });
+    });
+    return { records, source };
   }
 
   /** Undefined only for the source's 404; any answer for another seat is a contract mismatch. */

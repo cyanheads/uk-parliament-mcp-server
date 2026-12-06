@@ -26,6 +26,7 @@ import {
   normalizeWrittenEvidence,
   OralEvidenceRawSchema,
   PublicationRawSchema,
+  PublicationTypeRawSchema,
   WrittenEvidenceRawSchema,
 } from './committee-models.js';
 
@@ -409,6 +410,15 @@ export class CommitteesService {
       PublicationRawSchema,
     );
     return response ? { ...response, data: normalizePublication(response.data) } : undefined;
+  }
+  /** Complete publication-type directory for ukparl_get_committee publicationTypeIds. */
+  publicationTypes(call: ParliamentCall) {
+    return this.http.get(
+      call,
+      'committees',
+      '/api/PublicationType',
+      z.array(PublicationTypeRawSchema),
+    );
   }
 }
 let service: CommitteesService | undefined;

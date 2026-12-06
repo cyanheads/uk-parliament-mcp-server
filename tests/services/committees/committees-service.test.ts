@@ -420,3 +420,164 @@ describe('Committee evidence documents', () => {
     },
   );
 });
+
+describe('Committees string join keys and publication types', () => {
+  it('emits memberId on MemberInfo nodes and skips lay members or non-MP witnesses with null memberInfo', async () => {
+    const mpMember = {
+      isLayMember: false,
+      roles: [
+        {
+          startDate: '2013-01-07T00:00:00',
+          endDate: '2015-03-30T00:00:00',
+          role: { id: 1, name: 'Member', roleType: { id: 1, name: '1' }, isChair: false },
+          exOfficio: false,
+          alternate: false,
+          coOpted: false,
+        },
+      ],
+      id: 5585,
+      personId: null,
+      name: 'Sir Christopher Chope MP',
+      photoUrl: 'https://members-api.parliament.uk/api/Members/242/Thumbnail',
+      memberInfo: {
+        memberFrom: 'Christchurch',
+        party: 'Conservative',
+        partyColour: '0063ba',
+        mnisId: 242,
+        isChair: false,
+        listAs: 'Chope, Sir Christopher',
+        displayAs: 'Sir Christopher Chope',
+        fullTitle: 'Sir Christopher Chope MP',
+        addressAs: 'Sir Christopher',
+        house: 'Commons',
+        isCurrent: false,
+      },
+    };
+    const layMember = {
+      isLayMember: true,
+      roles: [],
+      id: 10207,
+      personId: 8,
+      name: 'Dame Janet Gaymer',
+      photoUrl: 'https://committees-api.parliament.uk/api/Committees/143/Members/8',
+      memberInfo: null,
+    };
+    const mpWitness = {
+      organisations: [
+        {
+          name: 'Foreign, Commonwealth & Development Office',
+          role: 'Minister of State for International Development and Africa',
+          idmsId: null,
+          cisId: 5852,
+        },
+      ],
+      submitterType: 'Individual',
+      additionalContext: null,
+      id: 25808,
+      personId: null,
+      name: 'Kirsty McNeill',
+      photoUrl: 'https://members-api.parliament.uk/api/Members/5114/Thumbnail',
+      memberInfo: {
+        memberFrom: 'Midlothian',
+        party: 'Labour',
+        partyColour: 'd50000',
+        mnisId: 5114,
+        isChair: false,
+        listAs: 'McNeill, Kirsty',
+        displayAs: 'Kirsty McNeill',
+        fullTitle: 'Kirsty McNeill MP',
+        addressAs: null,
+        house: 'Commons',
+        isCurrent: true,
+      },
+    };
+    installCommittees((url) =>
+      url.pathname.endsWith('/Members')
+        ? page([mpMember, layMember])
+        : { id: 91, witnesses: [mpWitness, { id: 93, memberInfo: null }] },
+    );
+    using call = getParliamentHttp().beginCall(createMockContext());
+    const members = await getCommittees().members(call, '290', 'all', 0, 10);
+    expect(reconstruct(members.data.items[0]!)).toStrictEqual(mpMember);
+    expect(
+      members.data.items[0]!.entities.find((node) => node.kind === 'MemberInfo'),
+    ).toMatchObject({ mnisId: 242, memberId: '242' });
+    expect(members.data.items[1]!.entities.filter((node) => node.kind === 'MemberInfo')).toEqual(
+      [],
+    );
+    const oral = await getCommittees().evidenceDetail(call, 'oral', '91');
+    expect(oral!.data.entities.filter((node) => node.kind === 'MemberInfo')).toEqual([
+      expect.objectContaining({
+        sourcePath: '/witnesses/0/memberInfo',
+        mnisId: 5114,
+        memberId: '5114',
+      }),
+    ]);
+  });
+
+  it('emits publicationId on PublicationSummary nodes including recursive GovernmentResponse publications', async () => {
+    const raw = businessDetail();
+    installCommittees(() => raw);
+    using call = getParliamentHttp().beginCall(createMockContext());
+    const response = await getCommittees().inquiry(call, '31');
+    expect(reconstruct(response!.data)).toStrictEqual(raw);
+    const summaries = response!.data.entities.filter((node) => node.kind === 'PublicationSummary');
+    expect(
+      summaries.map((node) => ({
+        sourcePath: node.sourcePath,
+        id: node.id,
+        publicationId: node.publicationId,
+      })),
+    ).toEqual([
+      { sourcePath: '/latestReport', id: 51, publicationId: '51' },
+      {
+        sourcePath: '/latestReport/governmentResponses/publication/0',
+        id: 52,
+        publicationId: '52',
+      },
+      {
+        sourcePath:
+          '/latestReport/governmentResponses/publication/0/governmentResponses/publication/0',
+        id: 53,
+        publicationId: '53',
+      },
+    ]);
+  });
+
+  it('reads GET /api/PublicationType without query params and rejects malformed entries', async () => {
+    const liveSample = [
+      {
+        id: 11,
+        name: 'Gender balance statistics',
+        description: 'Statistics on gender balance ',
+        governmentCanRespond: false,
+        canBeResponse: false,
+        iconKey: null,
+        pluralVersion: 'Gender balance statistics',
+      },
+      {
+        id: 2,
+        name: 'Government Response',
+        description:
+          'The Government has undertaken to respond to most committee reports within two months, although there are exceptions to this rule.',
+        governmentCanRespond: false,
+        canBeResponse: true,
+        iconKey: null,
+        pluralVersion: 'Government Responses',
+      },
+      { id: 99, name: null },
+    ];
+    const requests = installCommittees(() => liveSample);
+    using call = getParliamentHttp().beginCall(createMockContext());
+    const response = await getCommittees().publicationTypes(call);
+    expect(requests.map((url) => `${url.pathname}${url.search}`)).toEqual(['/api/PublicationType']);
+    expect(response.source.url).toBe('https://committees-api.parliament.uk/api/PublicationType');
+    expect(response.data).toEqual(liveSample);
+    installCommittees(() => [{ id: 'bad', name: 'Broken' }]);
+    using badCall = getParliamentHttp().beginCall(createMockContext());
+    await expect(getCommittees().publicationTypes(badCall)).rejects.toMatchObject({
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      data: { reason: 'upstream_contract_mismatch', retryable: false },
+    });
+  });
+});

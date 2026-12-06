@@ -1,0 +1,5536 @@
+{
+  "/api/Location/Browse/Country/England": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 1,
+          "name": "England",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "parentContext": {
+          "id": 0,
+          "name": "United Kingdom",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 114,
+            "name": "South East",
+            "type": 1,
+            "typeName": "Region"
+          },
+          {
+            "id": 111,
+            "name": "West Midlands",
+            "type": 1,
+            "typeName": "Region"
+          },
+          {
+            "id": 108,
+            "name": "North West",
+            "type": 1,
+            "typeName": "Region"
+          },
+          {
+            "id": 110,
+            "name": "East Midlands",
+            "type": 1,
+            "typeName": "Region"
+          },
+          {
+            "id": 113,
+            "name": "London",
+            "type": 1,
+            "typeName": "Region"
+          },
+          {
+            "id": 109,
+            "name": "Yorkshire and The Humber",
+            "type": 1,
+            "typeName": "Region"
+          },
+          {
+            "id": 112,
+            "name": "East of England",
+            "type": 1,
+            "typeName": "Region"
+          },
+          {
+            "id": 115,
+            "name": "South West",
+            "type": 1,
+            "typeName": "Region"
+          },
+          {
+            "id": 107,
+            "name": "North East",
+            "type": 1,
+            "typeName": "Region"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 1117,
+              "name": "Restore Britain",
+              "abbreviation": "RB",
+              "backgroundColour": null,
+              "foregroundColour": null,
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 340,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 5,
+            "party": {
+              "id": 44,
+              "name": "Green Party",
+              "abbreviation": "Green",
+              "backgroundColour": "78b82a",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 47,
+              "name": "Speaker",
+              "abbreviation": "Spk",
+              "backgroundColour": null,
+              "foregroundColour": null,
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 112,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 2,
+            "party": {
+              "id": 1115,
+              "name": "Your Party",
+              "abbreviation": "YP",
+              "backgroundColour": "ff3131",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 64,
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 8,
+            "party": {
+              "id": 1036,
+              "name": "Reform UK",
+              "abbreviation": "RUK",
+              "backgroundColour": "12b6cf",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 10,
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Country/England",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Country/Northern%20Ireland": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 4,
+          "name": "Northern Ireland",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "parentContext": {
+          "id": 0,
+          "name": "United Kingdom",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 4421,
+            "name": "Belfast East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4422,
+            "name": "Belfast North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4423,
+            "name": "Belfast South and Mid Down",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4424,
+            "name": "Belfast West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4425,
+            "name": "East Antrim",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4426,
+            "name": "East Londonderry",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4427,
+            "name": "Fermanagh and South Tyrone",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4428,
+            "name": "Foyle",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4429,
+            "name": "Lagan Valley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4430,
+            "name": "Mid Ulster",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4431,
+            "name": "Newry and Armagh",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4432,
+            "name": "North Antrim",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4433,
+            "name": "North Down",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4434,
+            "name": "South Antrim",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4435,
+            "name": "South Down",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4436,
+            "name": "Strangford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4437,
+            "name": "Upper Bann",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4438,
+            "name": "West Tyrone",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 158,
+              "name": "Traditional Unionist Voice",
+              "abbreviation": "TUV",
+              "backgroundColour": "0c3a6a",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 38,
+              "name": "Ulster Unionist Party",
+              "abbreviation": "UUP",
+              "backgroundColour": "a1cdf0",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": true,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 4,
+            "party": {
+              "id": 7,
+              "name": "Democratic Unionist Party",
+              "abbreviation": "DUP",
+              "backgroundColour": "d46a4c",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": true,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 1,
+              "name": "Alliance",
+              "abbreviation": "APNI",
+              "backgroundColour": "cdaf2d",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 7,
+            "party": {
+              "id": 30,
+              "name": "Sinn Féin",
+              "abbreviation": "SF",
+              "backgroundColour": "02665f",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 2,
+            "party": {
+              "id": 31,
+              "name": "Social Democratic & Labour Party",
+              "abbreviation": "SDLP",
+              "backgroundColour": "4ea268",
+              "foregroundColour": "000000",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 2,
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Country/Northern Ireland",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Country/Scotland": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 2,
+          "name": "Scotland",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "parentContext": {
+          "id": 0,
+          "name": "United Kingdom",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 4449,
+            "name": "Aberdeen North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4450,
+            "name": "Aberdeen South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4451,
+            "name": "Aberdeenshire North and Moray East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4452,
+            "name": "Airdrie and Shotts",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4453,
+            "name": "Alloa and Grangemouth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4454,
+            "name": "Angus and Perthshire Glens",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4455,
+            "name": "Arbroath and Broughty Ferry",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4456,
+            "name": "Argyll, Bute and South Lochaber",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4439,
+            "name": "Ayr, Carrick and Cumnock",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4457,
+            "name": "Bathgate and Linlithgow",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4440,
+            "name": "Berwickshire, Roxburgh and Selkirk",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4458,
+            "name": "Caithness, Sutherland and Easter Ross",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4441,
+            "name": "Central Ayrshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4459,
+            "name": "Coatbridge and Bellshill",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4460,
+            "name": "Cowdenbeath and Kirkcaldy",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4461,
+            "name": "Cumbernauld and Kirkintilloch",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4462,
+            "name": "Dumfries and Galloway",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4463,
+            "name": "Dumfriesshire, Clydesdale and Tweeddale",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4464,
+            "name": "Dundee Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4465,
+            "name": "Dunfermline and Dollar",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4466,
+            "name": "East Kilbride and Strathaven",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4442,
+            "name": "East Renfrewshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4467,
+            "name": "Edinburgh East and Musselburgh",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4468,
+            "name": "Edinburgh North and Leith",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4469,
+            "name": "Edinburgh South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4470,
+            "name": "Edinburgh South West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4471,
+            "name": "Edinburgh West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4472,
+            "name": "Falkirk",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4473,
+            "name": "Glasgow East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4474,
+            "name": "Glasgow North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4475,
+            "name": "Glasgow North East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4476,
+            "name": "Glasgow South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4477,
+            "name": "Glasgow South West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4478,
+            "name": "Glasgow West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4479,
+            "name": "Glenrothes and Mid Fife",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4480,
+            "name": "Gordon and Buchan",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4481,
+            "name": "Hamilton and Clyde Valley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4482,
+            "name": "Inverclyde and Renfrewshire West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4483,
+            "name": "Inverness, Skye and West Ross-shire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4444,
+            "name": "Kilmarnock and Loudoun",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4484,
+            "name": "Livingston",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4485,
+            "name": "Lothian East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4486,
+            "name": "Mid Dunbartonshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4445,
+            "name": "Midlothian",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4487,
+            "name": "Moray West, Nairn and Strathspey",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4488,
+            "name": "Motherwell, Wishaw and Carluke",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4443,
+            "name": "Na h-Eileanan an Iar",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4446,
+            "name": "North Ayrshire and Arran",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4489,
+            "name": "North East Fife",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4447,
+            "name": "Orkney and Shetland",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4490,
+            "name": "Paisley and Renfrewshire North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4491,
+            "name": "Paisley and Renfrewshire South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4492,
+            "name": "Perth and Kinross-shire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4493,
+            "name": "Rutherglen",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4494,
+            "name": "Stirling and Strathallan",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4448,
+            "name": "West Aberdeenshire and Kincardine",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4495,
+            "name": "West Dunbartonshire",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 8,
+            "party": {
+              "id": 29,
+              "name": "Scottish National Party",
+              "abbreviation": "SNP",
+              "backgroundColour": "fff685",
+              "foregroundColour": "000000",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 37,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 6,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 6,
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Country/Scotland",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Country/Wales": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 3,
+          "name": "Wales",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "parentContext": {
+          "id": 0,
+          "name": "United Kingdom",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 4496,
+            "name": "Aberafan Maesteg",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4497,
+            "name": "Alyn and Deeside",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4498,
+            "name": "Bangor Aberconwy",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4499,
+            "name": "Blaenau Gwent and Rhymney",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4500,
+            "name": "Brecon, Radnor and Cwm Tawe",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4501,
+            "name": "Bridgend",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4502,
+            "name": "Caerfyrddin",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4503,
+            "name": "Caerphilly",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4504,
+            "name": "Cardiff East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4505,
+            "name": "Cardiff North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4506,
+            "name": "Cardiff South and Penarth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4507,
+            "name": "Cardiff West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4508,
+            "name": "Ceredigion Preseli",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4509,
+            "name": "Clwyd East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4510,
+            "name": "Clwyd North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4511,
+            "name": "Dwyfor Meirionnydd",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4512,
+            "name": "Gower",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4513,
+            "name": "Llanelli",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4514,
+            "name": "Merthyr Tydfil and Aberdare",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4515,
+            "name": "Mid and South Pembrokeshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4516,
+            "name": "Monmouthshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4517,
+            "name": "Montgomeryshire and Glyndŵr",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4518,
+            "name": "Neath and Swansea East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4519,
+            "name": "Newport East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4520,
+            "name": "Newport West and Islwyn",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4521,
+            "name": "Pontypridd",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4522,
+            "name": "Rhondda and Ogmore",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4523,
+            "name": "Swansea West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4524,
+            "name": "Torfaen",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4525,
+            "name": "Vale of Glamorgan",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4526,
+            "name": "Wrexham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4527,
+            "name": "Ynys Môn",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 27,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 4,
+            "party": {
+              "id": 22,
+              "name": "Plaid Cymru",
+              "abbreviation": "PC",
+              "backgroundColour": "348837",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Country/Wales",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Region/East%20Midlands": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 110,
+          "name": "East Midlands",
+          "type": 1,
+          "typeName": "Region"
+        },
+        "parentContext": {
+          "id": 1,
+          "name": "England",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 3881,
+            "name": "Amber Valley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3883,
+            "name": "Ashfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3894,
+            "name": "Bassetlaw",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3924,
+            "name": "Bolsover",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3929,
+            "name": "Boston and Skegness",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3955,
+            "name": "Broxtowe",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3980,
+            "name": "Chesterfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3994,
+            "name": "Corby and East Northamptonshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4007,
+            "name": "Daventry",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4008,
+            "name": "Derby North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4009,
+            "name": "Derby South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4010,
+            "name": "Derbyshire Dales",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4043,
+            "name": "Erewash",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4058,
+            "name": "Gainsborough",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4060,
+            "name": "Gedling",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4068,
+            "name": "Grantham and Bourne",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4081,
+            "name": "Harborough, Oadby and Wigston",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4102,
+            "name": "High Peak",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4103,
+            "name": "Hinckley and Bosworth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4126,
+            "name": "Kettering",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4141,
+            "name": "Leicester East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4142,
+            "name": "Leicester South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4143,
+            "name": "Leicester West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4151,
+            "name": "Lincoln",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4157,
+            "name": "Loughborough",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4158,
+            "name": "Louth and Horncastle",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4170,
+            "name": "Mansfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4172,
+            "name": "Melton and Syston",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4177,
+            "name": "Mid Derbyshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4179,
+            "name": "Mid Leicestershire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4190,
+            "name": "Newark",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4206,
+            "name": "North East Derbyshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4219,
+            "name": "North West Leicestershire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4221,
+            "name": "Northampton North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4222,
+            "name": "Northampton South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4225,
+            "name": "Nottingham East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4226,
+            "name": "Nottingham North and Kimberley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4227,
+            "name": "Nottingham South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4272,
+            "name": "Rushcliffe",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4273,
+            "name": "Rutland and Stamford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4286,
+            "name": "Sherwood Forest",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4291,
+            "name": "Sleaford and North Hykeham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4298,
+            "name": "South Derbyshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4302,
+            "name": "South Holland and The Deepings",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4303,
+            "name": "South Leicestershire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4305,
+            "name": "South Northamptonshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4386,
+            "name": "Wellingborough and Rushden",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 29,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 14,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 3,
+            "party": {
+              "id": 1036,
+              "name": "Reform UK",
+              "abbreviation": "RUK",
+              "backgroundColour": "12b6cf",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Region/East Midlands",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Region/East%20of%20England": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 112,
+          "name": "East of England",
+          "type": 1,
+          "typeName": "Region"
+        },
+        "parentContext": {
+          "id": 1,
+          "name": "England",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 3892,
+            "name": "Basildon and Billericay",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3899,
+            "name": "Bedford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3936,
+            "name": "Braintree",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3940,
+            "name": "Brentwood and Ongar",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3951,
+            "name": "Broadland and Fakenham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3954,
+            "name": "Broxbourne",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3961,
+            "name": "Bury St Edmunds and Stowmarket",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3964,
+            "name": "Cambridge",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3969,
+            "name": "Castle Point",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3971,
+            "name": "Central Suffolk and North Ipswich",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3974,
+            "name": "Chelmsford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3989,
+            "name": "Clacton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3991,
+            "name": "Colchester",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4021,
+            "name": "Dunstable and Leighton Buzzard",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4039,
+            "name": "Ely and East Cambridgeshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4041,
+            "name": "Epping Forest",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4071,
+            "name": "Great Yarmouth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4082,
+            "name": "Harlow",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4083,
+            "name": "Harpenden and Berkhamsted",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4088,
+            "name": "Harwich and North Essex",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4093,
+            "name": "Hemel Hempstead",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4098,
+            "name": "Hertford and Stortford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4099,
+            "name": "Hertsmere",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4104,
+            "name": "Hitchin",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4113,
+            "name": "Huntingdon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4117,
+            "name": "Ipswich",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4159,
+            "name": "Lowestoft",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4160,
+            "name": "Luton North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4161,
+            "name": "Luton South and South Bedfordshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4166,
+            "name": "Maldon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4174,
+            "name": "Mid Bedfordshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4180,
+            "name": "Mid Norfolk",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4199,
+            "name": "North Bedfordshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4205,
+            "name": "North East Cambridgeshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4208,
+            "name": "North East Hertfordshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4211,
+            "name": "North Norfolk",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4216,
+            "name": "North West Cambridgeshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4217,
+            "name": "North West Essex",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4220,
+            "name": "North West Norfolk",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4223,
+            "name": "Norwich North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4224,
+            "name": "Norwich South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4240,
+            "name": "Peterborough",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4252,
+            "name": "Rayleigh and Wickford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4295,
+            "name": "South Basildon and East Thurrock",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4296,
+            "name": "South Cambridgeshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4304,
+            "name": "South Norfolk",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4309,
+            "name": "South Suffolk",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4311,
+            "name": "South West Hertfordshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4312,
+            "name": "South West Norfolk",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4316,
+            "name": "Southend East and Rochford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4317,
+            "name": "Southend West and Leigh",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4322,
+            "name": "St Albans",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4327,
+            "name": "St Neots and Mid Cambridgeshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4331,
+            "name": "Stevenage",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4345,
+            "name": "Suffolk Coastal",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4361,
+            "name": "Thurrock",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4383,
+            "name": "Watford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4384,
+            "name": "Waveney Valley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4388,
+            "name": "Welwyn Hatfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4393,
+            "name": "West Suffolk",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4405,
+            "name": "Witham",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 1117,
+              "name": "Restore Britain",
+              "abbreviation": "RB",
+              "backgroundColour": null,
+              "foregroundColour": null,
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 26,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 44,
+              "name": "Green Party",
+              "abbreviation": "Green",
+              "backgroundColour": "78b82a",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 23,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 7,
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 1036,
+              "name": "Reform UK",
+              "abbreviation": "RUK",
+              "backgroundColour": "12b6cf",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 2,
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Region/East of England",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Region/London": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 113,
+          "name": "London",
+          "type": 1,
+          "typeName": "Region"
+        },
+        "parentContext": {
+          "id": 1,
+          "name": "England",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 3888,
+            "name": "Barking",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3896,
+            "name": "Battersea",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3898,
+            "name": "Beckenham and Penge",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3900,
+            "name": "Bermondsey and Old Southwark",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3901,
+            "name": "Bethnal Green and Stepney",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3904,
+            "name": "Bexleyheath and Crayford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3937,
+            "name": "Brent East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3938,
+            "name": "Brent West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3939,
+            "name": "Brentford and Isleworth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3952,
+            "name": "Bromley and Biggin Hill",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3968,
+            "name": "Carshalton and Wallington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3975,
+            "name": "Chelsea and Fulham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3982,
+            "name": "Chingford and Woodford Green",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3984,
+            "name": "Chipping Barnet",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3987,
+            "name": "Cities of London and Westminster",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3990,
+            "name": "Clapham and Brixton Hill",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4001,
+            "name": "Croydon East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4002,
+            "name": "Croydon South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4003,
+            "name": "Croydon West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4004,
+            "name": "Dagenham and Rainham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4020,
+            "name": "Dulwich and West Norwood",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4022,
+            "name": "Ealing Central and Acton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4023,
+            "name": "Ealing North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4024,
+            "name": "Ealing Southall",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4028,
+            "name": "East Ham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4036,
+            "name": "Edmonton and Winchmore Hill",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4038,
+            "name": "Eltham and Chislehurst",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4040,
+            "name": "Enfield North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4044,
+            "name": "Erith and Thamesmead",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4051,
+            "name": "Feltham and Heston",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4053,
+            "name": "Finchley and Golders Green",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4072,
+            "name": "Greenwich and Woolwich",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4074,
+            "name": "Hackney North and Stoke Newington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4075,
+            "name": "Hackney South and Shoreditch",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4079,
+            "name": "Hammersmith and Chiswick",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4080,
+            "name": "Hampstead and Highgate",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4085,
+            "name": "Harrow East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4086,
+            "name": "Harrow West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4091,
+            "name": "Hayes and Harlington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4094,
+            "name": "Hendon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4105,
+            "name": "Holborn and St Pancras",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4107,
+            "name": "Hornchurch and Upminster",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4108,
+            "name": "Hornsey and Friern Barnet",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4115,
+            "name": "Ilford North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4116,
+            "name": "Ilford South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4120,
+            "name": "Islington North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4121,
+            "name": "Islington South and Finsbury",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4125,
+            "name": "Kensington and Bayswater",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4127,
+            "name": "Kingston and Surbiton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4146,
+            "name": "Lewisham East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4147,
+            "name": "Lewisham North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4148,
+            "name": "Lewisham West and East Dulwich",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4149,
+            "name": "Leyton and Wanstead",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4186,
+            "name": "Mitcham and Morden",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4229,
+            "name": "Old Bexley and Sidcup",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4232,
+            "name": "Orpington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4236,
+            "name": "Peckham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4245,
+            "name": "Poplar and Limehouse",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4249,
+            "name": "Putney",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4250,
+            "name": "Queen's Park and Maida Vale",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4260,
+            "name": "Richmond Park",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4263,
+            "name": "Romford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4269,
+            "name": "Ruislip, Northwood and Pinner",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4318,
+            "name": "Southgate and Wood Green",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4340,
+            "name": "Stratford and Bow",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4342,
+            "name": "Streatham and Croydon North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4349,
+            "name": "Sutton and Cheam",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4365,
+            "name": "Tooting",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4368,
+            "name": "Tottenham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4371,
+            "name": "Twickenham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4373,
+            "name": "Uxbridge and South Ruislip",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4374,
+            "name": "Vauxhall and Camberwell Green",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4378,
+            "name": "Walthamstow",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4391,
+            "name": "West Ham and Beckton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4401,
+            "name": "Wimbledon",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 59,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 8,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 1115,
+              "name": "Your Party",
+              "abbreviation": "YP",
+              "backgroundColour": "ff3131",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 6,
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 1036,
+              "name": "Reform UK",
+              "abbreviation": "RUK",
+              "backgroundColour": "12b6cf",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Region/London",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Region/North%20East": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 107,
+          "name": "North East",
+          "type": 1,
+          "typeName": "Region"
+        },
+        "parentContext": {
+          "id": 1,
+          "name": "England",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 3916,
+            "name": "Bishop Auckland",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3921,
+            "name": "Blaydon and Consett",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3922,
+            "name": "Blyth and Ashington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3988,
+            "name": "City of Durham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3998,
+            "name": "Cramlington and Killingworth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4005,
+            "name": "Darlington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4026,
+            "name": "Easington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4059,
+            "name": "Gateshead Central and Whickham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4087,
+            "name": "Hartlepool",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4100,
+            "name": "Hexham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4110,
+            "name": "Houghton and Sunderland South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4122,
+            "name": "Jarrow and Gateshead East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4182,
+            "name": "Middlesbrough and Thornaby East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4183,
+            "name": "Middlesbrough South and East Cleveland",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4192,
+            "name": "Newcastle upon Tyne Central and West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4193,
+            "name": "Newcastle upon Tyne East and Wallsend",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4194,
+            "name": "Newcastle upon Tyne North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4197,
+            "name": "Newton Aycliffe and Spennymoor",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4204,
+            "name": "North Durham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4212,
+            "name": "North Northumberland",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4255,
+            "name": "Redcar",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4307,
+            "name": "South Shields",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4333,
+            "name": "Stockton North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4334,
+            "name": "Stockton West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4346,
+            "name": "Sunderland Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4372,
+            "name": "Tynemouth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4382,
+            "name": "Washington and Gateshead South",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 26,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Region/North East",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Region/North%20West": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 108,
+          "name": "North West",
+          "type": 1,
+          "typeName": "Region"
+        },
+        "parentContext": {
+          "id": 1,
+          "name": "England",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 3880,
+            "name": "Altrincham and Sale West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3885,
+            "name": "Ashton-under-Lyne",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3891,
+            "name": "Barrow and Furness",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3906,
+            "name": "Birkenhead",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3917,
+            "name": "Blackburn",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3918,
+            "name": "Blackley and Middleton South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3919,
+            "name": "Blackpool North and Fleetwood",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3920,
+            "name": "Blackpool South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3925,
+            "name": "Bolton North East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3926,
+            "name": "Bolton South and Walkden",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3927,
+            "name": "Bolton West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3928,
+            "name": "Bootle",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3957,
+            "name": "Burnley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3959,
+            "name": "Bury North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3960,
+            "name": "Bury South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3967,
+            "name": "Carlisle",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3973,
+            "name": "Cheadle",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3978,
+            "name": "Chester North and Neston",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3979,
+            "name": "Chester South and Eddisbury",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3985,
+            "name": "Chorley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3993,
+            "name": "Congleton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4000,
+            "name": "Crewe and Nantwich",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4037,
+            "name": "Ellesmere Port and Bromborough",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4057,
+            "name": "Fylde",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4066,
+            "name": "Gorton and Denton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4092,
+            "name": "Hazel Grove",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4101,
+            "name": "Heywood and Middleton North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4114,
+            "name": "Hyndburn",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4132,
+            "name": "Knowsley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4133,
+            "name": "Lancaster and Wyre",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4144,
+            "name": "Leigh and Atherton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4152,
+            "name": "Liverpool Garston",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4153,
+            "name": "Liverpool Riverside",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4154,
+            "name": "Liverpool Walton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4155,
+            "name": "Liverpool Wavertree",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4156,
+            "name": "Liverpool West Derby",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4162,
+            "name": "Macclesfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4165,
+            "name": "Makerfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4167,
+            "name": "Manchester Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4168,
+            "name": "Manchester Rusholme",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4169,
+            "name": "Manchester Withington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4176,
+            "name": "Mid Cheshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4187,
+            "name": "Morecambe and Lunesdale",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4230,
+            "name": "Oldham East and Saddleworth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4231,
+            "name": "Oldham West, Chadderton and Royton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4237,
+            "name": "Pendle and Clitheroe",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4239,
+            "name": "Penrith and Solway",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4248,
+            "name": "Preston",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4258,
+            "name": "Ribble Valley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4261,
+            "name": "Rochdale",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4265,
+            "name": "Rossendale and Darwen",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4270,
+            "name": "Runcorn and Helsby",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4274,
+            "name": "Salford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4278,
+            "name": "Sefton Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4306,
+            "name": "South Ribble",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4319,
+            "name": "Southport",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4324,
+            "name": "St Helens North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4325,
+            "name": "St Helens South and Whiston",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4330,
+            "name": "Stalybridge and Hyde",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4332,
+            "name": "Stockport",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4343,
+            "name": "Stretford and Urmston",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4354,
+            "name": "Tatton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4376,
+            "name": "Wallasey",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4379,
+            "name": "Warrington North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4380,
+            "name": "Warrington South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4392,
+            "name": "West Lancashire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4395,
+            "name": "Westmorland and Lonsdale",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4398,
+            "name": "Whitehaven and Workington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4399,
+            "name": "Widnes and Halewood",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4400,
+            "name": "Wigan",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4404,
+            "name": "Wirral West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4413,
+            "name": "Worsley and Eccles",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4417,
+            "name": "Wythenshawe and Sale East",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 63,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 44,
+              "name": "Green Party",
+              "abbreviation": "Green",
+              "backgroundColour": "78b82a",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 47,
+              "name": "Speaker",
+              "abbreviation": "Spk",
+              "backgroundColour": null,
+              "foregroundColour": null,
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 3,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 3,
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 1036,
+              "name": "Reform UK",
+              "abbreviation": "RUK",
+              "backgroundColour": "12b6cf",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Region/North West",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Region/South%20East": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 114,
+          "name": "South East",
+          "type": 1,
+          "typeName": "Region"
+        },
+        "parentContext": {
+          "id": 1,
+          "name": "England",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 3878,
+            "name": "Aldershot",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3882,
+            "name": "Arundel and South Downs",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3884,
+            "name": "Ashford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3886,
+            "name": "Aylesbury",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3887,
+            "name": "Banbury",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3893,
+            "name": "Basingstoke",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3897,
+            "name": "Beaconsfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3903,
+            "name": "Bexhill and Battle",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3905,
+            "name": "Bicester and Woodstock",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3923,
+            "name": "Bognor Regis and Littlehampton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3932,
+            "name": "Bracknell",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3944,
+            "name": "Brighton Kemptown and Peacehaven",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3945,
+            "name": "Brighton Pavilion",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3956,
+            "name": "Buckingham and Bletchley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3966,
+            "name": "Canterbury",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3972,
+            "name": "Chatham and Aylesford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3977,
+            "name": "Chesham and Amersham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3981,
+            "name": "Chichester",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3999,
+            "name": "Crawley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4006,
+            "name": "Dartford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4012,
+            "name": "Didcot and Wantage",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4016,
+            "name": "Dorking and Horley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4017,
+            "name": "Dover and Deal",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4025,
+            "name": "Earley and Woodley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4027,
+            "name": "East Grinstead and Uckfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4029,
+            "name": "East Hampshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4030,
+            "name": "East Surrey",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4031,
+            "name": "East Thanet",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4033,
+            "name": "East Worthing and Shoreham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4034,
+            "name": "Eastbourne",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4035,
+            "name": "Eastleigh",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4042,
+            "name": "Epsom and Ewell",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4045,
+            "name": "Esher and Walton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4048,
+            "name": "Fareham and Waterlooville",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4049,
+            "name": "Farnham and Bordon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4050,
+            "name": "Faversham and Mid Kent",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4054,
+            "name": "Folkestone and Hythe",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4061,
+            "name": "Gillingham and Rainham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4064,
+            "name": "Godalming and Ash",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4067,
+            "name": "Gosport",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4069,
+            "name": "Gravesham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4073,
+            "name": "Guildford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4078,
+            "name": "Hamble Valley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4089,
+            "name": "Hastings and Rye",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4090,
+            "name": "Havant",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4095,
+            "name": "Henley and Thame",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4097,
+            "name": "Herne Bay and Sandwich",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4109,
+            "name": "Horsham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4111,
+            "name": "Hove and Portslade",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4118,
+            "name": "Isle of Wight East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4119,
+            "name": "Isle of Wight West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4145,
+            "name": "Lewes",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4163,
+            "name": "Maidenhead",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4164,
+            "name": "Maidstone and Malling",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4175,
+            "name": "Mid Buckinghamshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4181,
+            "name": "Mid Sussex",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4184,
+            "name": "Milton Keynes Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4185,
+            "name": "Milton Keynes North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4188,
+            "name": "New Forest East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4189,
+            "name": "New Forest West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4191,
+            "name": "Newbury",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4207,
+            "name": "North East Hampshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4218,
+            "name": "North West Hampshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4234,
+            "name": "Oxford East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4235,
+            "name": "Oxford West and Abingdon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4246,
+            "name": "Portsmouth North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4247,
+            "name": "Portsmouth South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4253,
+            "name": "Reading Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4254,
+            "name": "Reading West and Mid Berkshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4257,
+            "name": "Reigate",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4262,
+            "name": "Rochester and Strood",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4264,
+            "name": "Romsey and Southampton North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4271,
+            "name": "Runnymede and Weybridge",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4280,
+            "name": "Sevenoaks",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4289,
+            "name": "Sittingbourne and Sheppey",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4292,
+            "name": "Slough",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4314,
+            "name": "Southampton Itchen",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4315,
+            "name": "Southampton Test",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4320,
+            "name": "Spelthorne",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4347,
+            "name": "Surrey Heath",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4348,
+            "name": "Sussex Weald",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4364,
+            "name": "Tonbridge",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4370,
+            "name": "Tunbridge Wells",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4385,
+            "name": "Weald of Kent",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4402,
+            "name": "Winchester",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4403,
+            "name": "Windsor",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4406,
+            "name": "Witney",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4407,
+            "name": "Woking",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4408,
+            "name": "Wokingham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4414,
+            "name": "Worthing West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4415,
+            "name": "Wycombe",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 35,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 44,
+              "name": "Green Party",
+              "abbreviation": "Green",
+              "backgroundColour": "78b82a",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 29,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 24,
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 1036,
+              "name": "Reform UK",
+              "abbreviation": "RUK",
+              "backgroundColour": "12b6cf",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Region/South East",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Region/South%20West": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 115,
+          "name": "South West",
+          "type": 1,
+          "typeName": "Region"
+        },
+        "parentContext": {
+          "id": 1,
+          "name": "England",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 3895,
+            "name": "Bath",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3930,
+            "name": "Bournemouth East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3931,
+            "name": "Bournemouth West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3941,
+            "name": "Bridgwater",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3946,
+            "name": "Bristol Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3947,
+            "name": "Bristol East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3948,
+            "name": "Bristol North East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3949,
+            "name": "Bristol North West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3950,
+            "name": "Bristol South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3963,
+            "name": "Camborne and Redruth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3970,
+            "name": "Central Devon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3976,
+            "name": "Cheltenham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3983,
+            "name": "Chippenham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3986,
+            "name": "Christchurch",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4032,
+            "name": "East Wiltshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4046,
+            "name": "Exeter",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4047,
+            "name": "Exmouth and Exeter East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4052,
+            "name": "Filton and Bradley Stoke",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4055,
+            "name": "Forest of Dean",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4056,
+            "name": "Frome and East Somerset",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4062,
+            "name": "Glastonbury and Somerton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4063,
+            "name": "Gloucester",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4106,
+            "name": "Honiton and Sidmouth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4171,
+            "name": "Melksham and Devizes",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4178,
+            "name": "Mid Dorset and North Poole",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4196,
+            "name": "Newton Abbot",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4200,
+            "name": "North Cornwall",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4201,
+            "name": "North Cotswolds",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4202,
+            "name": "North Devon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4203,
+            "name": "North Dorset",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4209,
+            "name": "North East Somerset and Hanham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4214,
+            "name": "North Somerset",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4241,
+            "name": "Plymouth Moor View",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4242,
+            "name": "Plymouth Sutton and Devonport",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4244,
+            "name": "Poole",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4275,
+            "name": "Salisbury",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4297,
+            "name": "South Cotswolds",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4299,
+            "name": "South Devon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4300,
+            "name": "South Dorset",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4301,
+            "name": "South East Cornwall",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4310,
+            "name": "South West Devon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4313,
+            "name": "South West Wiltshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4323,
+            "name": "St Austell and Newquay",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4326,
+            "name": "St Ives",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4344,
+            "name": "Stroud",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4351,
+            "name": "Swindon North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4352,
+            "name": "Swindon South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4355,
+            "name": "Taunton and Wellington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4357,
+            "name": "Tewkesbury",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4360,
+            "name": "Thornbury and Yate",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4363,
+            "name": "Tiverton and Minehead",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4366,
+            "name": "Torbay",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4367,
+            "name": "Torridge and Tavistock",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4369,
+            "name": "Truro and Falmouth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4387,
+            "name": "Wells and Mendip Hills",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4390,
+            "name": "West Dorset",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4396,
+            "name": "Weston-super-Mare",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4418,
+            "name": "Yeovil",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 22,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 44,
+              "name": "Green Party",
+              "abbreviation": "Green",
+              "backgroundColour": "78b82a",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 10,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 21,
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 1036,
+              "name": "Reform UK",
+              "abbreviation": "RUK",
+              "backgroundColour": "12b6cf",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 3,
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Region/South West",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Region/West%20Midlands": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 111,
+          "name": "West Midlands",
+          "type": 1,
+          "typeName": "Region"
+        },
+        "parentContext": {
+          "id": 1,
+          "name": "England",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 3879,
+            "name": "Aldridge-Brownhills",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3907,
+            "name": "Birmingham Edgbaston",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3908,
+            "name": "Birmingham Erdington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3909,
+            "name": "Birmingham Hall Green and Moseley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3910,
+            "name": "Birmingham Hodge Hill and Solihull North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3911,
+            "name": "Birmingham Ladywood",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3912,
+            "name": "Birmingham Northfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3913,
+            "name": "Birmingham Perry Barr",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3914,
+            "name": "Birmingham Selly Oak",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3915,
+            "name": "Birmingham Yardley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3953,
+            "name": "Bromsgrove",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3958,
+            "name": "Burton and Uttoxeter",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3965,
+            "name": "Cannock Chase",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3995,
+            "name": "Coventry East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3996,
+            "name": "Coventry North West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3997,
+            "name": "Coventry South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4018,
+            "name": "Droitwich and Evesham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4019,
+            "name": "Dudley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4076,
+            "name": "Halesowen",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4096,
+            "name": "Hereford and South Herefordshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4124,
+            "name": "Kenilworth and Southam",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4131,
+            "name": "Kingswinford and South Staffordshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4150,
+            "name": "Lichfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4173,
+            "name": "Meriden and Solihull East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4195,
+            "name": "Newcastle-under-Lyme",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4210,
+            "name": "North Herefordshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4213,
+            "name": "North Shropshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4215,
+            "name": "North Warwickshire and Bedworth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4228,
+            "name": "Nuneaton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4256,
+            "name": "Redditch",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4268,
+            "name": "Rugby",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4288,
+            "name": "Shrewsbury",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4293,
+            "name": "Smethwick",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4294,
+            "name": "Solihull West and Shirley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4308,
+            "name": "South Shropshire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4328,
+            "name": "Stafford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4329,
+            "name": "Staffordshire Moorlands",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4335,
+            "name": "Stoke-on-Trent Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4336,
+            "name": "Stoke-on-Trent North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4337,
+            "name": "Stoke-on-Trent South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4338,
+            "name": "Stone, Great Wyrley and Penkridge",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4339,
+            "name": "Stourbridge",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4341,
+            "name": "Stratford-on-Avon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4350,
+            "name": "Sutton Coldfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4353,
+            "name": "Tamworth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4356,
+            "name": "Telford",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4358,
+            "name": "The Wrekin",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4362,
+            "name": "Tipton and Wednesbury",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4377,
+            "name": "Walsall and Bloxwich",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4381,
+            "name": "Warwick and Leamington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4389,
+            "name": "West Bromwich",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4394,
+            "name": "West Worcestershire",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4409,
+            "name": "Wolverhampton North East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4410,
+            "name": "Wolverhampton South East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4411,
+            "name": "Wolverhampton West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4412,
+            "name": "Worcester",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4416,
+            "name": "Wyre Forest",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 37,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 44,
+              "name": "Green Party",
+              "abbreviation": "Green",
+              "backgroundColour": "78b82a",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 15,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 1115,
+              "name": "Your Party",
+              "abbreviation": "YP",
+              "backgroundColour": "ff3131",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 2,
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Region/West Midlands",
+          "method": "GET"
+        }
+      ]
+    }
+  },
+  "/api/Location/Browse/Region/Yorkshire%20and%20The%20Humber": {
+    "status": 200,
+    "body": {
+      "value": {
+        "context": {
+          "id": 109,
+          "name": "Yorkshire and The Humber",
+          "type": 1,
+          "typeName": "Region"
+        },
+        "parentContext": {
+          "id": 1,
+          "name": "England",
+          "type": 0,
+          "typeName": "Country"
+        },
+        "childContexts": [
+          {
+            "id": 3889,
+            "name": "Barnsley North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3890,
+            "name": "Barnsley South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3902,
+            "name": "Beverley and Holderness",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3933,
+            "name": "Bradford East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3934,
+            "name": "Bradford South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3935,
+            "name": "Bradford West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3942,
+            "name": "Bridlington and The Wolds",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3943,
+            "name": "Brigg and Immingham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3962,
+            "name": "Calder Valley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 3992,
+            "name": "Colne Valley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4011,
+            "name": "Dewsbury and Batley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4013,
+            "name": "Doncaster Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4014,
+            "name": "Doncaster East and the Isle of Axholme",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4015,
+            "name": "Doncaster North",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4065,
+            "name": "Goole and Pocklington",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4070,
+            "name": "Great Grimsby and Cleethorpes",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4077,
+            "name": "Halifax",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4084,
+            "name": "Harrogate and Knaresborough",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4112,
+            "name": "Huddersfield",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4123,
+            "name": "Keighley and Ilkley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4128,
+            "name": "Kingston upon Hull East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4129,
+            "name": "Kingston upon Hull North and Cottingham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4130,
+            "name": "Kingston upon Hull West and Haltemprice",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4134,
+            "name": "Leeds Central and Headingley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4135,
+            "name": "Leeds East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4136,
+            "name": "Leeds North East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4137,
+            "name": "Leeds North West",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4138,
+            "name": "Leeds South",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4139,
+            "name": "Leeds South West and Morley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4140,
+            "name": "Leeds West and Pudsey",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4198,
+            "name": "Normanton and Hemsworth",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4233,
+            "name": "Ossett and Denby Dale",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4238,
+            "name": "Penistone and Stocksbridge",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4243,
+            "name": "Pontefract, Castleford and Knottingley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4251,
+            "name": "Rawmarsh and Conisbrough",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4259,
+            "name": "Richmond and Northallerton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4266,
+            "name": "Rother Valley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4267,
+            "name": "Rotherham",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4276,
+            "name": "Scarborough and Whitby",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4277,
+            "name": "Scunthorpe",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4279,
+            "name": "Selby",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4281,
+            "name": "Sheffield Brightside and Hillsborough",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4282,
+            "name": "Sheffield Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4283,
+            "name": "Sheffield Hallam",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4284,
+            "name": "Sheffield Heeley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4285,
+            "name": "Sheffield South East",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4287,
+            "name": "Shipley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4290,
+            "name": "Skipton and Ripon",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4321,
+            "name": "Spen Valley",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4359,
+            "name": "Thirsk and Malton",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4375,
+            "name": "Wakefield and Rothwell",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4397,
+            "name": "Wetherby and Easingwold",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4419,
+            "name": "York Central",
+            "type": 3,
+            "typeName": "Constituency"
+          },
+          {
+            "id": 4420,
+            "name": "York Outer",
+            "type": 3,
+            "typeName": "Constituency"
+          }
+        ],
+        "stateOfTheParties": [
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 43,
+            "party": {
+              "id": 15,
+              "name": "Labour",
+              "abbreviation": "Lab",
+              "backgroundColour": "d50000",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": true,
+              "governmentType": 0,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 9,
+            "party": {
+              "id": 4,
+              "name": "Conservative",
+              "abbreviation": "Con",
+              "backgroundColour": "0063ba",
+              "foregroundColour": "ffffff",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": 3,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 17,
+              "name": "Liberal Democrat",
+              "abbreviation": "LD",
+              "backgroundColour": "fc7d0b",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": true,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": false
+            }
+          },
+          {
+            "male": null,
+            "female": null,
+            "nonBinary": null,
+            "total": 1,
+            "party": {
+              "id": 8,
+              "name": "Independent",
+              "abbreviation": "Ind",
+              "backgroundColour": "909090",
+              "foregroundColour": "FFFFFF",
+              "isLordsMainParty": false,
+              "isLordsSpiritualParty": false,
+              "governmentType": null,
+              "isIndependentParty": true
+            }
+          }
+        ]
+      },
+      "links": [
+        {
+          "rel": "self",
+          "href": "/Browse/Region/Yorkshire and The Humber",
+          "method": "GET"
+        }
+      ]
+    }
+  }
+}
