@@ -12,6 +12,7 @@ import { ukparlLookupReference } from '@/mcp-server/tools/definitions/ukparl-loo
 import { ukparlSearchBills } from '@/mcp-server/tools/definitions/ukparl-search-bills.tool.js';
 import { ukparlSearchDivisions } from '@/mcp-server/tools/definitions/ukparl-search-divisions.tool.js';
 import { ukparlSearchHansard } from '@/mcp-server/tools/definitions/ukparl-search-hansard.tool.js';
+import { ukparlSearchInterests } from '@/mcp-server/tools/definitions/ukparl-search-interests.tool.js';
 import { ukparlSearchMembers } from '@/mcp-server/tools/definitions/ukparl-search-members.tool.js';
 import { ukparlSearchQuestions } from '@/mcp-server/tools/definitions/ukparl-search-questions.tool.js';
 import { ukparlSearchStatements } from '@/mcp-server/tools/definitions/ukparl-search-statements.tool.js';
@@ -25,6 +26,7 @@ const tools = [
   ukparlSearchBills,
   ukparlSearchDivisions,
   ukparlSearchHansard,
+  ukparlSearchInterests,
   ukparlSearchMembers,
   ukparlSearchQuestions,
   ukparlSearchStatements,

@@ -6,7 +6,9 @@ import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { Bills } from '@/services/bills/bills-schemas.js';
 import { getBillsService } from '@/services/bills/bills-service.js';
+import { getCommittees } from '@/services/committees/committees-service.js';
 import { HANSARD_COVERAGE, HansardCoverageSchema } from '@/services/hansard/hansard-schemas.js';
+import { getInterestsService } from '@/services/interests/interests-service.js';
 import {
   AnsweringBodySchema,
   DepartmentSchema,
@@ -41,6 +43,8 @@ const TopicSchema = z.enum([
   'parties',
   'departments',
   'answering_bodies',
+  'publication_types',
+  'interest_categories',
 ]);
 const IdentifiersSchema = z.object({
   namespaces: z
@@ -118,7 +122,7 @@ const identifiers: z.infer<typeof IdentifiersSchema> = {
       namespace: 'constituencyId',
       format: 'Positive int32 decimal string.',
       discovery:
-        'ukparl_get_constituency mode=search for current seats; for an abolished seat, value.id of a ukparl_get_member section=roles category=representations or electionsContested row',
+        'ukparl_get_constituency mode=search for current seats; for an abolished seat, constituencyId (alongside value.id) of a ukparl_get_member section=roles category=representations or electionsContested row',
       distinction:
         'Each boundary set has its own ID (Bath 3895 since 2024, 3308 before). A latestHouseMembership.membershipFromId is a constituencyId only when house is 1.',
     },
@@ -157,6 +161,13 @@ const identifiers: z.infer<typeof IdentifiersSchema> = {
         'Committee person IDs and internal membership IDs are not Members API member IDs. Written and oral evidence IDs are separate namespaces selected by evidenceType.',
     },
     {
+      namespace: 'publicationTypeId',
+      format: 'Positive int32 decimal string.',
+      discovery: 'ukparl_lookup_reference topic=publication_types',
+      distinction:
+        'Filters ukparl_get_committee mode=publications via publicationTypeIds; distinct from publicationId.',
+    },
+    {
       namespace: 'Hansard external contribution/debate IDs',
       format: 'Nonblank source string, including historic decimal strings.',
       discovery: 'ukparl_search_hansard',
@@ -168,6 +179,20 @@ const identifiers: z.infer<typeof IdentifiersSchema> = {
       discovery: 'ukparl_lookup_reference matching topic',
       distinction:
         'Department IDs from topic=departments filter ukparl_search_bills.departmentId; answeringBodyId filters written questions and statements and is a separate namespace. Active parties are not an exhaustive historical party directory.',
+    },
+    {
+      namespace: 'interestId',
+      format: 'Positive int32 decimal string.',
+      discovery: 'ukparl_search_interests',
+      distinction:
+        'Commons Register of Interests entry ID; parentInterestId links child payment rows (categories 1 and 2) to their parent payer entry.',
+    },
+    {
+      namespace: 'categoryId',
+      format: 'Positive int32 decimal string.',
+      discovery: 'ukparl_lookup_reference topic=interest_categories',
+      distinction:
+        'Commons Register of Interests category filter for ukparl_search_interests; distinct from committee and bill categories.',
     },
   ],
   modes: [
@@ -245,6 +270,11 @@ const ReferenceSchema = z
     ...DepartmentSchema.shape,
     ...AnsweringBodySchema.shape,
     id: z.string().describe('Reference decimal identifier within the selected topic.'),
+    number: z.string().nullish().describe('Code of conduct category number when supplied.'),
+    parentCategoryIds: z
+      .array(z.string())
+      .nullish()
+      .describe('Parent category decimal identifiers when supplied.'),
     departmentId: z
       .string()
       .optional()
@@ -396,7 +426,7 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
     {
       reason: 'queue_full',
       code: JsonRpcErrorCode.RateLimited,
-      when: 'The Bills or Members reference origin request queue is full.',
+      when: 'The Bills, Members, Committees or Interests reference origin request queue is full.',
       recovery:
         'Wait briefly, then repeat ukparl_lookup_reference with the same topic and filters.',
       thrownBy: 'service',
@@ -585,6 +615,20 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
       sources = [result.source];
       notice +=
         ' Active parties cover only the selected House; this is not an exhaustive historical party directory.';
+    } else if (input.topic === 'publication_types') {
+      const result = await getCommittees().publicationTypes(call);
+      items = result.data.map((item) => ({
+        id: String(item.id),
+        ...(item.name !== undefined ? { name: item.name } : {}),
+        ...(item.description !== undefined ? { description: item.description } : {}),
+      }));
+      sources = [result.source];
+    } else if (input.topic === 'interest_categories') {
+      const result = await getInterestsService().categories(call);
+      items = result.items;
+      sources = result.sources;
+      notice +=
+        ' Register of Interests categories cover House of Commons only (for House of Lords interests, call ukparl_get_member with section=interests and house=lords).';
     } else {
       const result =
         input.topic === 'departments'

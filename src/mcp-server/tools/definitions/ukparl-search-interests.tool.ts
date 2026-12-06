@@ -1,0 +1,348 @@
+/**
+ * @fileoverview Search House of Commons Register of Members' Financial Interests across MPs.
+ * @module mcp-server/tools/definitions/ukparl-search-interests.tool
+ */
+import { tool, z } from '@cyanheads/mcp-ts-core';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { InterestRecordSchema } from '@/services/interests/interests-models.js';
+import { getInterestsService, INTERESTS_PAGE_CAP } from '@/services/interests/interests-service.js';
+import { pageFor, readCollectionCursor } from '@/services/parliament-http/parliament-cursors.js';
+import {
+  collectionOf,
+  DeliveryShape,
+  deliverPayload,
+  enrichmentField,
+  formatData,
+} from '@/services/parliament-http/parliament-delivery.js';
+import { getParliamentHttp } from '@/services/parliament-http/parliament-http-service.js';
+import {
+  DateShapeSchema,
+  IdSchema,
+  LICENCE_NOTICE,
+  LimitSchema,
+  optionalText,
+  PageSchema,
+  SourceSchema,
+  validateDateRange,
+} from '@/services/parliament-http/parliament-models.js';
+
+const LIMIT_CAP = INTERESTS_PAGE_CAP;
+
+const FiltersSchema = z.object({
+  categoryId: z.string().optional().describe('Interest category decimal ID.'),
+  memberId: z.string().optional().describe('Members API decimal ID.'),
+  registeredFrom: z.string().optional().describe('Inclusive start YYYY-MM-DD registration date.'),
+  registeredTo: z.string().optional().describe('Inclusive end YYYY-MM-DD registration date.'),
+  publishedFrom: z.string().optional().describe('Inclusive start YYYY-MM-DD publication date.'),
+  publishedTo: z.string().optional().describe('Inclusive end YYYY-MM-DD publication date.'),
+});
+
+const AppliedSchema = z.object({
+  source: z.literal('interests').describe('Official Register of Interests API.'),
+  house: z.literal('commons').describe('House of Commons only; Lords stays in ukparl_get_member.'),
+  snapshot: z
+    .literal('latest_published_register')
+    .describe('Latest published Commons register snapshot only; expired entries are absent.'),
+  limit: z.number().int().describe('Effective maximum whole interest records.'),
+  filters: z
+    .literal('/filters')
+    .describe('Complete normalized search filters are retained at /filters.'),
+  dateSemantics: z
+    .literal('inclusive calendar dates; no implicit date window')
+    .describe('Date-bound semantics.'),
+});
+
+const OutputSchema = z.object({
+  ...DeliveryShape,
+  filters: FiltersSchema.optional().describe('Complete normalized selection filters.'),
+  items: z
+    .array(InterestRecordSchema)
+    .optional()
+    .describe('Complete registered interest records on this page.'),
+  page: PageSchema.optional().describe('Whole-interest search continuation.'),
+  source: SourceSchema.optional().describe('Actual selected official request provenance.'),
+  guidance: z.string().optional().describe('Same-tool recovery for empty selections.'),
+});
+
+const SCOPE_NOTICE =
+  'Covers House of Commons only (for House of Lords interests, call ukparl_get_member with section=interests and house=lords) and queries only the latest published register snapshot (expired entries removed from the current register do not appear).';
+
+/** Search Commons registered financial interests across MPs in the latest published register snapshot. */
+export const ukparlSearchInterests = tool('ukparl_search_interests', {
+  title: 'Search registered interests',
+  description:
+    'Search House of Commons Register of Members Financial Interests across MPs by category, member, registration date or publication date. Covers House of Commons only (Lords interests remain in ukparl_get_member with section=interests and house=lords) and only the latest published register snapshot (expired entries removed from the current register do not appear). Resolve categoryId via ukparl_lookup_reference topic=interest_categories and memberId via ukparl_search_members. No donor-name filter exists upstream; inspect returned summary and fields. Returned records match the singular interest endpoint identically (detailLevel=complete); child employment payments (categories 1 and 2) appear as top-level items carrying parentInterestId. Date bounds are inclusive YYYY-MM-DD calendar dates with no implicit window. Follow opaque collection cursors with unchanged filters; use contentCursor for lossless oversized records.',
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+  input: z.object({
+    categoryId: optionalText(IdSchema).describe(
+      'Interest category decimal ID from ukparl_lookup_reference topic=interest_categories.',
+    ),
+    memberId: optionalText(IdSchema).describe('Members API decimal ID from ukparl_search_members.'),
+    registeredFrom: optionalText(DateShapeSchema).describe(
+      'Inclusive start YYYY-MM-DD registration date.',
+    ),
+    registeredTo: optionalText(DateShapeSchema).describe(
+      'Inclusive end YYYY-MM-DD registration date.',
+    ),
+    publishedFrom: optionalText(DateShapeSchema).describe(
+      'Inclusive start YYYY-MM-DD publication date.',
+    ),
+    publishedTo: optionalText(DateShapeSchema).describe(
+      'Inclusive end YYYY-MM-DD publication date.',
+    ),
+    cursor: optionalText(z.string().min(1)).describe(
+      'Opaque collection continuation; repeat unchanged filters.',
+    ),
+    limit: LimitSchema.describe(
+      `Requested interests; positive safe integer, default 10, cap ${LIMIT_CAP}; larger values are capped with a notice.`,
+    ),
+    contentCursor: optionalText(z.string().min(1)).describe(
+      'Opaque lossless content continuation for this same selection.',
+    ),
+  }),
+  output: OutputSchema,
+  enrichment: {
+    applied: AppliedSchema.describe(
+      'Effective filters, Commons latest-snapshot scope and date semantics.',
+    ),
+    notice: z.string().describe('Licence, Commons-only snapshot scope and workload notices.'),
+    requestedLimit: z.number().int().optional().describe('Original page-size request when capped.'),
+    total: z.number().int().optional().describe('Upstream total matches in the latest snapshot.'),
+    truncated: z.boolean().optional().describe('Further whole search results remain.'),
+    shown: z.number().int().optional().describe('Actually emitted whole search results.'),
+    cap: z
+      .number()
+      .int()
+      .optional()
+      .describe('Search page-size ceiling (20); a larger limit is clamped to it.'),
+  },
+  enrichmentTrailer: {
+    applied: { render: enrichmentField('applied') },
+    notice: { render: enrichmentField('notice') },
+    requestedLimit: { render: enrichmentField('requestedLimit') },
+    total: { render: enrichmentField('total') },
+    truncated: { render: enrichmentField('truncated') },
+    shown: { render: enrichmentField('shown') },
+    cap: { render: enrichmentField('cap') },
+  },
+  errors: [
+    {
+      reason: 'invalid_date_range',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'Registration or publication calendar dates are invalid or reversed.',
+      recovery:
+        'Repeat ukparl_search_interests with valid ordered YYYY-MM-DD calendar dates for registeredFrom/registeredTo and publishedFrom/publishedTo.',
+    },
+    {
+      reason: 'invalid_cursor',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'Collection or content cursor is malformed or bound to another selection.',
+      recovery:
+        'Repeat ukparl_search_interests with the same filters and no cursor or contentCursor to start a new page sequence.',
+    },
+    {
+      reason: 'source_changed',
+      code: JsonRpcErrorCode.Conflict,
+      thrownBy: 'service',
+      when: 'Selected content changed during lossless content retrieval.',
+      recovery:
+        'Repeat ukparl_search_interests with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
+    },
+    {
+      reason: 'http_invalid_params',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'The official Register of Interests API returned HTTP 400 or 422 for this request.',
+      recovery:
+        'Check the selected identifiers and dates, then repeat ukparl_search_interests with valid arguments.',
+      retryable: false,
+    },
+    {
+      reason: 'http_unauthorized',
+      code: JsonRpcErrorCode.Unauthorized,
+      thrownBy: 'service',
+      when: 'The official public API returned HTTP 401.',
+      recovery:
+        'Repeat ukparl_search_interests later; if HTTP 401 persists, report the unavailable public API access.',
+      retryable: false,
+    },
+    {
+      reason: 'http_forbidden',
+      code: JsonRpcErrorCode.Forbidden,
+      thrownBy: 'service',
+      when: 'The official public API returned HTTP 402 or 403.',
+      recovery:
+        'Repeat ukparl_search_interests later; if access remains forbidden, report the blocked public API request.',
+      retryable: false,
+    },
+    {
+      reason: 'http_conflict',
+      code: JsonRpcErrorCode.Conflict,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 409, 423 or 424.',
+      recovery:
+        'Restart ukparl_search_interests with the original selection and no cursor or contentCursor after the source conflict clears.',
+      retryable: false,
+    },
+    {
+      reason: 'http_rate_limited',
+      code: JsonRpcErrorCode.RateLimited,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 429 after bounded retry handling.',
+      recovery:
+        'Wait for the returned retryAfter interval, then repeat ukparl_search_interests with the same selection.',
+      retryable: true,
+    },
+    {
+      reason: 'http_invalid_request',
+      code: JsonRpcErrorCode.InvalidRequest,
+      thrownBy: 'service',
+      when: 'The official API returned an unexpected redirect or another unsupported HTTP client response.',
+      recovery:
+        'Check the selected identifiers and filters, then repeat ukparl_search_interests; report a persistent redirect or unsupported response.',
+      retryable: false,
+    },
+    {
+      reason: 'http_server_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned an HTTP 5xx server error.',
+      recovery:
+        'Repeat ukparl_search_interests with narrower categoryId, memberId or date filters; retry later if it still fails.',
+    },
+    {
+      reason: 'http_route_missing',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 404 for the interests list route.',
+      recovery:
+        'Repeat ukparl_search_interests later with the same selection; report the missing official API route if HTTP 404 persists.',
+      retryable: false,
+    },
+    {
+      reason: 'http_timeout',
+      code: JsonRpcErrorCode.Timeout,
+      thrownBy: 'service',
+      when: 'The official API returned HTTP 408 or 425.',
+      recovery: 'Wait briefly, then repeat ukparl_search_interests with the same selection.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_html',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The official API returned an HTML page instead of JSON.',
+      recovery:
+        'Repeat ukparl_search_interests in a few minutes with the same selection; the source served a web page, not data.',
+      retryable: true,
+    },
+    {
+      reason: 'upstream_not_json',
+      code: JsonRpcErrorCode.SerializationError,
+      thrownBy: 'service',
+      when: 'The official API returned a body that is not JSON.',
+      recovery:
+        'Repeat ukparl_search_interests later with the same selection; report the source if its body stays unreadable.',
+    },
+    {
+      reason: 'upstream_contract_mismatch',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'Official API data failed its expected shape or contradicted its own totals.',
+      recovery:
+        'Repeat ukparl_search_interests with the same filters and no cursor or contentCursor; report the source change if the mismatch persists.',
+      retryable: false,
+    },
+    {
+      reason: 'network_error',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      thrownBy: 'service',
+      when: 'The network connection to the official API failed.',
+      recovery: 'Repeat ukparl_search_interests after a short wait with the same selection.',
+      retryable: true,
+    },
+    {
+      reason: 'call_deadline_exceeded',
+      code: JsonRpcErrorCode.Timeout,
+      thrownBy: 'service',
+      when: 'The 45-second call deadline elapsed before the official API answered.',
+      recovery:
+        'Repeat ukparl_search_interests once after a short wait; if it times out again, add categoryId, memberId or narrower date bounds.',
+    },
+    {
+      reason: 'queue_full',
+      code: JsonRpcErrorCode.RateLimited,
+      thrownBy: 'service',
+      when: 'The Interests origin request queue is full.',
+      recovery: 'Wait briefly, then repeat ukparl_search_interests with the same selection.',
+    },
+  ],
+  async handler(input, ctx) {
+    validateDateRange(input.registeredFrom, input.registeredTo);
+    validateDateRange(input.publishedFrom, input.publishedTo);
+    const filters = FiltersSchema.parse({
+      ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
+      ...(input.memberId !== undefined ? { memberId: input.memberId } : {}),
+      ...(input.registeredFrom !== undefined ? { registeredFrom: input.registeredFrom } : {}),
+      ...(input.registeredTo !== undefined ? { registeredTo: input.registeredTo } : {}),
+      ...(input.publishedFrom !== undefined ? { publishedFrom: input.publishedFrom } : {}),
+      ...(input.publishedTo !== undefined ? { publishedTo: input.publishedTo } : {}),
+    });
+    const limit = Math.min(LIMIT_CAP, input.limit);
+    const capped = input.limit > LIMIT_CAP;
+    const cursor = readCollectionCursor(input.cursor, {
+      source: 'interests',
+      selector: 'search',
+      filters,
+      nativePageSize: limit,
+    });
+    const applied = AppliedSchema.parse({
+      source: 'interests',
+      house: 'commons',
+      snapshot: 'latest_published_register',
+      limit,
+      filters: '/filters',
+      dateSemantics: 'inclusive calendar dates; no implicit date window',
+    });
+    const baseNotice = `${LICENCE_NOTICE} ${SCOPE_NOTICE}${capped ? ` Requested limit ${input.limit} is capped at ${LIMIT_CAP}.` : ''}`;
+    const enrichment = { applied, ...(capped ? { requestedLimit: input.limit } : {}) };
+    const selection = { filters, limit, cursor: input.cursor };
+    using call = getParliamentHttp().beginCall(ctx);
+    const response = await getInterestsService().search(call, filters, cursor.offset, limit);
+    const collection = collectionOf(response.items, (shown) => ({
+      filters,
+      source: response.source,
+      items: shown,
+      page: pageFor(cursor, shown.length, response.totalResults),
+      ...(response.items.length === 0
+        ? {
+            guidance:
+              'No interests matched. Call ukparl_lookup_reference with topic=interest_categories to verify categoryId, broaden date filters, or note that this API covers only Commons MPs in the latest published register snapshot (use ukparl_get_member section=interests house=lords for Peers).',
+          }
+        : {}),
+    }));
+    return deliverPayload(collection.repage(response.items), {
+      tool: 'ukparl_search_interests',
+      selection,
+      contentCursor: input.contentCursor,
+      collection,
+      retained: (selected) => ({
+        source: selected.source,
+        page: selected.page,
+        ...(selected.items[0] ? { identity: { interestId: selected.items[0].interestId } } : {}),
+      }),
+      enrichmentFor: (selected) => ({
+        ...enrichment,
+        total: selected.page.total,
+        truncated: selected.page.hasMore,
+        shown: selected.page.returned,
+        cap: LIMIT_CAP,
+        notice: `${baseNotice}${selected.page.returned === 0 ? ' No interests matched; call ukparl_lookup_reference with topic=interest_categories to verify categoryId or check Commons-only latest-snapshot scope.' : ''}`,
+      }),
+      applyEnrichment: (values) => ctx.enrich(values),
+    });
+  },
+  format: (result) => formatData(result),
+});

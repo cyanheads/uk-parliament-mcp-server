@@ -1,6 +1,6 @@
 # uk-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-11-28 17:43:12
+Generated on: 2026-12-06 02:59:19
 
 ```text
 uk-parliament-mcp-server/
@@ -156,6 +156,7 @@ uk-parliament-mcp-server/
 │   │           ├── ukparl-search-bills.tool.ts
 │   │           ├── ukparl-search-divisions.tool.ts
 │   │           ├── ukparl-search-hansard.tool.ts
+│   │           ├── ukparl-search-interests.tool.ts
 │   │           ├── ukparl-search-members.tool.ts
 │   │           ├── ukparl-search-questions.tool.ts
 │   │           └── ukparl-search-statements.tool.ts
@@ -175,6 +176,9 @@ uk-parliament-mcp-server/
 │   │   ├── hansard/
 │   │   │   ├── hansard-schemas.ts
 │   │   │   └── hansard-service.ts
+│   │   ├── interests/
+│   │   │   ├── interests-models.ts
+│   │   │   └── interests-service.ts
 │   │   ├── members/
 │   │   │   ├── member-models.ts
 │   │   │   ├── member-normalization.ts
@@ -210,6 +214,7 @@ uk-parliament-mcp-server/
 │   │   ├── constituencies/
 │   │   │   ├── constituencies-fixtures.ts
 │   │   │   ├── constituencies-service.test.ts
+│   │   │   ├── members-browse-captures.json
 │   │   │   └── members-location-captures.json
 │   │   ├── divisions/
 │   │   │   ├── divisions-fixtures.ts
@@ -217,6 +222,9 @@ uk-parliament-mcp-server/
 │   │   ├── hansard/
 │   │   │   ├── hansard-fixtures.ts
 │   │   │   └── hansard-service.test.ts
+│   │   ├── interests/
+│   │   │   ├── interests-fixtures.ts
+│   │   │   └── interests-service.test.ts
 │   │   ├── members/
 │   │   │   ├── members-fixtures.ts
 │   │   │   └── members-service.test.ts
@@ -245,6 +253,7 @@ uk-parliament-mcp-server/
 │       ├── ukparl-search-bills.test.ts
 │       ├── ukparl-search-divisions.test.ts
 │       ├── ukparl-search-hansard.test.ts
+│       ├── ukparl-search-interests.test.ts
 │       ├── ukparl-search-members.test.ts
 │       ├── ukparl-search-questions.test.ts
 │       ├── ukparl-search-statements.test.ts

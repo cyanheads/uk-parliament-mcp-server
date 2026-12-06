@@ -7,6 +7,8 @@ import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ukparlLookupReference } from '@/mcp-server/tools/definitions/ukparl-lookup-reference.tool.js';
 import { disposeBillsService, initBillsService } from '@/services/bills/bills-service.js';
+import { disposeCommittees, initCommittees } from '@/services/committees/committees-service.js';
+import { disposeInterests, initInterests } from '@/services/interests/interests-service.js';
 import { disposeMembers, initMembers } from '@/services/members/members-service.js';
 import {
   CollectionCursorSchema,
@@ -19,6 +21,7 @@ import {
   initParliamentHttp,
 } from '@/services/parliament-http/parliament-http-service.js';
 import { LICENCE_NOTICE, LICENCE_URL } from '@/services/parliament-http/parliament-models.js';
+import { categoriesPage } from '../services/interests/interests-fixtures.js';
 import { renderedPayload, text } from './rendered-payload.js';
 
 function installReference(route: (url: URL) => unknown | Response) {
@@ -31,12 +34,16 @@ function installReference(route: (url: URL) => unknown | Response) {
     },
   });
   initBillsService();
+  initCommittees();
+  initInterests();
   initMembers();
   return requests;
 }
 
 afterEach(() => {
   disposeBillsService();
+  disposeCommittees();
+  disposeInterests();
   disposeMembers();
   disposeParliamentHttp();
   vi.useRealTimers();
@@ -897,5 +904,267 @@ describe('ukparl_lookup_reference live directories', () => {
     expect(text(changed)).toContain(
       'original filters and any collection cursor, but no contentCursor',
     );
+  });
+
+  it('lists publication_types from Committees API, filters and pages locally, rejects house, and documents publicationTypeId', async () => {
+    const liveTypes = [
+      {
+        id: 5,
+        name: 'Agendas and papers',
+        description:
+          'Before each meeting, domestic committees may publish the list of matters to be discussed and supporting documents.',
+        governmentCanRespond: false,
+        canBeResponse: false,
+        iconKey: null,
+        pluralVersion: 'Agendas and papers',
+      },
+      {
+        id: 3,
+        name: 'Correspondence',
+        description:
+          'Committees exchange letters with government departments and others, often to request information or follow up on recommendations.',
+        governmentCanRespond: false,
+        canBeResponse: true,
+        iconKey: null,
+        pluralVersion: 'Correspondence',
+      },
+      {
+        id: 11,
+        name: 'Gender balance statistics',
+        description: 'Statistics on gender balance ',
+        governmentCanRespond: false,
+        canBeResponse: false,
+        iconKey: null,
+        pluralVersion: 'Gender balance statistics',
+      },
+      {
+        id: 2,
+        name: 'Government Response',
+        description:
+          'The Government has undertaken to respond to most committee reports within two months, although there are exceptions to this rule.',
+        governmentCanRespond: false,
+        canBeResponse: true,
+        iconKey: null,
+        pluralVersion: 'Government Responses',
+      },
+      {
+        id: 1,
+        name: 'Report',
+        description:
+          'Reports are agreed formally by a committee and published by order of the House. They are often the product of a committee inquiry.',
+        governmentCanRespond: true,
+        canBeResponse: false,
+        iconKey: null,
+        pluralVersion: 'Reports',
+      },
+      { id: 99, name: null },
+    ];
+    const requests = installReference(() => liveTypes);
+    const filtered = await runToolContract(ukparlLookupReference, {
+      topic: 'publication_types',
+      nameContains: 'response',
+    });
+    expect(filtered.isError).not.toBe(true);
+    expect(requests.map((url) => `${url.origin}${url.pathname}${url.search}`)).toEqual([
+      'https://committees-api.parliament.uk/api/PublicationType',
+    ]);
+    expect(filtered.structuredContent).toMatchObject({
+      topic: 'publication_types',
+      nameContains: 'response',
+      items: [
+        {
+          id: '2',
+          name: 'Government Response',
+          description:
+            'The Government has undertaken to respond to most committee reports within two months, although there are exceptions to this rule.',
+        },
+      ],
+      page: { returned: 1, total: 1, hasMore: false },
+    });
+    const row = (filtered.structuredContent as { items: Record<string, unknown>[] }).items[0]!;
+    for (const extra of ['governmentCanRespond', 'canBeResponse', 'iconKey', 'pluralVersion'])
+      expect(row).not.toHaveProperty(extra);
+    expect(renderedPayload(text(filtered))).toEqual(filtered.structuredContent);
+
+    const empty = await runToolContract(ukparlLookupReference, {
+      topic: 'publication_types',
+      nameContains: 'nonexistent',
+    });
+    expect(empty.isError).not.toBe(true);
+    expect(empty.structuredContent).toMatchObject({
+      topic: 'publication_types',
+      items: [],
+      page: { returned: 0, total: 0, hasMore: false },
+      totalCount: 0,
+    });
+    expect(text(empty)).toContain('same topic and no nameContains filter');
+
+    const page1 = await runToolContract(ukparlLookupReference, {
+      topic: 'publication_types',
+      limit: 3,
+    });
+    expect(page1.isError).not.toBe(true);
+    const out1 = ukparlLookupReference.output.parse(page1.structuredContent);
+    expect(out1.items).toEqual([
+      {
+        id: '5',
+        name: 'Agendas and papers',
+        description: liveTypes[0]!.description,
+      },
+      { id: '3', name: 'Correspondence', description: liveTypes[1]!.description },
+      { id: '11', name: 'Gender balance statistics', description: 'Statistics on gender balance ' },
+    ]);
+    expect(out1.page).toMatchObject({ returned: 3, total: 6, hasMore: true });
+    const page2 = await runToolContract(ukparlLookupReference, {
+      topic: 'publication_types',
+      limit: 3,
+      cursor: out1.page!.nextCursor,
+    });
+    const out2 = ukparlLookupReference.output.parse(page2.structuredContent);
+    expect(out2.items!.map((item) => item.id)).toEqual(['2', '1', '99']);
+    expect(out2.items![2]).toEqual({ id: '99', name: null });
+    expect(out2.page).toEqual({ returned: 3, total: 6, hasMore: false });
+    const decoded = decodeCursor(out1.page!.nextCursor!, CollectionCursorSchema);
+    const pastEnd = await runToolContract(ukparlLookupReference, {
+      topic: 'publication_types',
+      limit: 3,
+      cursor: encodeCursor({ ...decoded, offset: 50 }),
+    });
+    expect(pastEnd.structuredContent).toMatchObject({
+      items: [],
+      page: { returned: 0, total: 6, hasMore: false },
+    });
+
+    const beforeReject = requests.length;
+    const rejected = await runToolContract(ukparlLookupReference, {
+      topic: 'publication_types',
+      house: 'commons',
+    });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: { reason: 'invalid_mode_arguments' },
+      },
+    });
+    expect(requests).toHaveLength(beforeReject);
+
+    const idGuide = await runToolContract(ukparlLookupReference, { topic: 'identifiers' });
+    expect(idGuide.structuredContent).toMatchObject({
+      identifiers: {
+        namespaces: expect.arrayContaining([
+          expect.objectContaining({
+            namespace: 'publicationTypeId',
+            discovery: expect.stringContaining('publication_types'),
+          }),
+        ]),
+      },
+    });
+    expect(text(idGuide)).toContain('publicationTypeId');
+    expect(
+      ukparlLookupReference.errors?.find((entry) => entry.reason === 'queue_full')?.when,
+    ).toContain('Committees');
+  });
+
+  it('lists interest_categories from Interests API, filters/pages locally, caches for 1 hour, rejects house, and documents interestId/categoryId', async () => {
+    const requests = installReference(() => categoriesPage());
+
+    const filtered = await runToolContract(ukparlLookupReference, {
+      topic: 'interest_categories',
+      nameContains: 'donation',
+    });
+    expect(filtered.isError).not.toBe(true);
+    expect(requests.map((url) => `${url.origin}${url.pathname}${url.search}`)).toEqual([
+      'https://interests-api.parliament.uk/api/v1/Categories?Skip=0&Take=50',
+    ]);
+    expect(filtered.structuredContent).toMatchObject({
+      topic: 'interest_categories',
+      nameContains: 'donation',
+      items: [
+        {
+          id: '3',
+          number: '2',
+          name: 'Donations and other support (including loans) for activities as an MP',
+          parentCategoryIds: [],
+          house: 'commons',
+        },
+      ],
+      page: { returned: 1, total: 1, hasMore: false },
+    });
+    expect(text(filtered)).toContain('House of Commons only');
+    expect(text(filtered)).toContain('ukparl_get_member');
+    expect(renderedPayload(text(filtered))).toEqual(filtered.structuredContent);
+
+    // Subsequent call within 1 hour reuses cached categories (still 1 upstream request).
+    const page1 = await runToolContract(ukparlLookupReference, {
+      topic: 'interest_categories',
+      limit: 5,
+    });
+    expect(requests).toHaveLength(1);
+    const out1 = ukparlLookupReference.output.parse(page1.structuredContent);
+    expect(out1.items).toHaveLength(5);
+    expect(out1.items![1]).toEqual({
+      id: '1',
+      number: '1.1',
+      name: 'Employment and earnings - Ad hoc payments',
+      parentCategoryIds: ['12'],
+      house: 'commons',
+    });
+    expect(out1.page).toMatchObject({ returned: 5, total: 12, hasMore: true });
+
+    const page2 = await runToolContract(ukparlLookupReference, {
+      topic: 'interest_categories',
+      limit: 10,
+      cursor: out1.page!.nextCursor,
+    });
+    const out2 = ukparlLookupReference.output.parse(page2.structuredContent);
+    expect(out2.items).toHaveLength(7);
+    expect(out2.page).toEqual({ returned: 7, total: 12, hasMore: false });
+
+    const empty = await runToolContract(ukparlLookupReference, {
+      topic: 'interest_categories',
+      nameContains: 'nonexistent',
+    });
+    expect(empty.structuredContent).toMatchObject({
+      topic: 'interest_categories',
+      items: [],
+      page: { returned: 0, total: 0, hasMore: false },
+      totalCount: 0,
+    });
+    expect(text(empty)).toContain('same topic and no nameContains filter');
+
+    const rejected = await runToolContract(ukparlLookupReference, {
+      topic: 'interest_categories',
+      house: 'commons',
+    });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: { reason: 'invalid_mode_arguments' },
+      },
+    });
+    expect(requests).toHaveLength(1);
+
+    const idGuide = await runToolContract(ukparlLookupReference, { topic: 'identifiers' });
+    expect(idGuide.structuredContent).toMatchObject({
+      identifiers: {
+        namespaces: expect.arrayContaining([
+          expect.objectContaining({
+            namespace: 'interestId',
+            discovery: 'ukparl_search_interests',
+          }),
+          expect.objectContaining({
+            namespace: 'categoryId',
+            discovery: expect.stringContaining('interest_categories'),
+          }),
+        ]),
+      },
+    });
+    expect(text(idGuide)).toContain('interestId');
+    expect(text(idGuide)).toContain('categoryId');
+    expect(
+      ukparlLookupReference.errors?.find((entry) => entry.reason === 'queue_full')?.when,
+    ).toContain('Interests');
   });
 });

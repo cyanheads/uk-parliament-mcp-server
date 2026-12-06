@@ -49,7 +49,7 @@ function repeatedObjectSchemas(schema: unknown, minBytes: number): string[] {
   return [...paths.values()].filter((found) => found.length > 1).map((found) => found.join(' = '));
 }
 
-it('advertises exactly eleven read-only Parliament tools and actionable instructions over MCP stdio', async () => {
+it('advertises exactly twelve read-only Parliament tools and actionable instructions over MCP stdio', async () => {
   const child = spawn('bun', ['run', 'src/index.ts'], {
     cwd: new URL('../../', import.meta.url),
     env: {
@@ -135,6 +135,7 @@ it('advertises exactly eleven read-only Parliament tools and actionable instruct
       'Bill-specific stage IDs differ from reference stage IDs',
       'House',
       'committee person IDs',
+      'ukparl_search_interests',
       'contentCursor',
       '2004–2006',
       'authoritative_link',
@@ -147,7 +148,7 @@ it('advertises exactly eleven read-only Parliament tools and actionable instruct
     );
     const { result: rawListing, raw: listingReply } = await request('tools/list', {});
     // Every client loads this reply before its first call; measure it as the wire carried it.
-    expect(Buffer.byteLength(listingReply)).toBeLessThanOrEqual(300_000);
+    expect(Buffer.byteLength(listingReply)).toBeLessThanOrEqual(320_000);
     const listing = z
       .object({
         tools: z.array(
@@ -171,6 +172,7 @@ it('advertises exactly eleven read-only Parliament tools and actionable instruct
       'ukparl_search_bills',
       'ukparl_search_divisions',
       'ukparl_search_hansard',
+      'ukparl_search_interests',
       'ukparl_search_members',
       'ukparl_search_questions',
       'ukparl_search_statements',
@@ -193,7 +195,10 @@ it('advertises exactly eleven read-only Parliament tools and actionable instruct
     );
     const constituency = entry('ukparl_get_constituency');
     expect(constituency).toHaveProperty('outputSchema');
-    expect(Buffer.byteLength(JSON.stringify(constituency))).toBeLessThanOrEqual(22_000);
+    expect(Buffer.byteLength(JSON.stringify(constituency))).toBeLessThanOrEqual(23_500);
+    const interests = entry('ukparl_search_interests');
+    expect(interests).toHaveProperty('outputSchema');
+    expect(Buffer.byteLength(JSON.stringify(interests))).toBeLessThanOrEqual(20_000);
     // A schema reused at several paths is emitted once under $defs and referenced from each.
     for (const tool of entries)
       expect({ tool: tool.name, repeated: repeatedObjectSchemas(tool.outputSchema, 400) }).toEqual({

@@ -49,6 +49,7 @@ const ApiSchema = z.enum([
   'hansard',
   'questions',
   'committees',
+  'interests',
 ]);
 /** Official API namespace. */
 export type Api = z.infer<typeof ApiSchema>;

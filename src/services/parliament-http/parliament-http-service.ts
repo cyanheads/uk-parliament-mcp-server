@@ -24,6 +24,7 @@ const PARLIAMENT_ORIGINS = {
   hansard: 'https://hansard-api.parliament.uk',
   questions: 'https://questions-statements-api.parliament.uk',
   committees: 'https://committees-api.parliament.uk',
+  interests: 'https://interests-api.parliament.uk',
 } as const satisfies Record<Api, string>;
 
 /** One budget per tool call: every queue wait, attempt, body read and backoff fits inside it. */

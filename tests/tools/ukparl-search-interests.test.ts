@@ -1,0 +1,616 @@
+/**
+ * @fileoverview Register of Interests tool contracts on both MCP consumption surfaces.
+ * @module tests/tools/ukparl-search-interests.test
+ */
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { createMockContext, runToolContract } from '@cyanheads/mcp-ts-core/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ukparlSearchInterests } from '@/mcp-server/tools/definitions/ukparl-search-interests.tool.js';
+import {
+  disposeInterests,
+  getInterestsService,
+  initInterests,
+} from '@/services/interests/interests-service.js';
+import {
+  advanceCollectionCursor,
+  readCollectionCursor,
+} from '@/services/parliament-http/parliament-cursors.js';
+import {
+  disposeParliamentHttp,
+  getParliamentHttp,
+  initParliamentHttp,
+} from '@/services/parliament-http/parliament-http-service.js';
+import {
+  childPaymentInterest,
+  donationInterest,
+  installInterests,
+  interestsPage,
+  nullRegistrationInterest,
+  propertyInterest,
+  visitInterest,
+} from '../services/interests/interests-fixtures.js';
+import { renderedPayload, text } from './rendered-payload.js';
+
+async function run(input: Record<string, unknown> = {}) {
+  return runToolContract(ukparlSearchInterests, input);
+}
+function output(result: Awaited<ReturnType<typeof runToolContract>>) {
+  expect(result.isError).not.toBe(true);
+  return ukparlSearchInterests.output.parse(result.structuredContent);
+}
+function expectFailure(
+  result: Awaited<ReturnType<typeof runToolContract>>,
+  reason: string,
+  ...terms: string[]
+) {
+  expect(result.structuredContent).toMatchObject({ error: { data: { reason } } });
+  for (const term of ['ukparl_search_interests', ...terms]) expect(text(result)).toContain(term);
+}
+function paged(rows: unknown[]) {
+  return (url: URL) => {
+    const skip = Number(url.searchParams.get('Skip'));
+    const take = Number(url.searchParams.get('Take'));
+    return interestsPage(rows.slice(skip, skip + take), rows.length, skip, take);
+  };
+}
+function declared(reason: string) {
+  const entry = ukparlSearchInterests.errors?.find((candidate) => candidate.reason === reason);
+  if (!entry) throw new Error(`ukparl_search_interests declares no ${reason}.`);
+  return entry;
+}
+function installProduction(answer: () => Response | Promise<Response>) {
+  let requests = 0;
+  vi.stubGlobal('fetch', async () => {
+    requests++;
+    return answer();
+  });
+  initParliamentHttp();
+  initInterests(getParliamentHttp());
+  return () => requests;
+}
+
+afterEach(() => {
+  disposeInterests();
+  disposeParliamentHttp();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('ukparl_search_interests', () => {
+  it('maps every search filter to the allowlisted upstream query and echoes scope on both surfaces', async () => {
+    const { requests } = installInterests(() => interestsPage([donationInterest()], 1));
+    const result = await run({
+      categoryId: '003',
+      memberId: '05176',
+      registeredFrom: '2024-07-04',
+      registeredTo: '2026-11-30',
+      publishedFrom: '2024-07-04',
+      publishedTo: '2026-11-30',
+      limit: 5,
+    });
+    const value = output(result);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.origin).toBe('https://interests-api.parliament.uk');
+    expect(requests[0]!.pathname).toBe('/api/v1/Interests');
+    expect([...requests[0]!.searchParams]).toEqual([
+      ['CategoryId', '3'],
+      ['MemberId', '5176'],
+      ['RegisteredFrom', '2024-07-04'],
+      ['RegisteredTo', '2026-11-30'],
+      ['PublishedFrom', '2024-07-04'],
+      ['PublishedTo', '2026-11-30'],
+      ['Skip', '0'],
+      ['Take', '5'],
+    ]);
+    expect(requests[0]!.searchParams.has('ExpandChildInterests')).toBe(false);
+    const filters = {
+      categoryId: '3',
+      memberId: '5176',
+      registeredFrom: '2024-07-04',
+      registeredTo: '2026-11-30',
+      publishedFrom: '2024-07-04',
+      publishedTo: '2026-11-30',
+    };
+    expect(value.filters).toEqual(filters);
+    expect(result.structuredContent).toMatchObject({
+      applied: {
+        source: 'interests',
+        house: 'commons',
+        snapshot: 'latest_published_register',
+        limit: 5,
+        filters: '/filters',
+        dateSemantics: 'inclusive calendar dates; no implicit date window',
+      },
+      total: 1,
+      shown: 1,
+      truncated: false,
+      cap: 20,
+    });
+    expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+    for (const term of [
+      'House of Commons only',
+      'ukparl_get_member',
+      'latest published register snapshot',
+      'Open Parliament Licence',
+    ])
+      expect(text(result)).toContain(term);
+  });
+
+  it('preserves depth-2 VisitLocation[]/Donor[], Int/Boolean/Decimal currencyCode, parentInterestId, and registrationDate: null on both surfaces', async () => {
+    installInterests(() =>
+      interestsPage(
+        [
+          donationInterest(),
+          childPaymentInterest(),
+          visitInterest(),
+          propertyInterest(),
+          nullRegistrationInterest(),
+        ],
+        5,
+      ),
+    );
+    const result = await run({ limit: 5 });
+    const value = output(result);
+    expect(value.delivery).toBe('full');
+    expect(value.items).toHaveLength(5);
+    expect(value.items![0]).toMatchObject({
+      interestId: '17617',
+      parentInterestId: null,
+      detailLevel: 'complete',
+      member: { memberId: '5176', nameDisplayAs: 'Baggy Shanker' },
+    });
+    expect(value.items![0]!.fields![1]).toMatchObject({
+      name: 'Value',
+      type: 'Decimal',
+      currencyCode: 'GBP',
+      value: '5000.00',
+    });
+    expect(value.items![1]!.parentInterestId).toBe('11512');
+    expect(value.items![2]!.fields![0]!.values).toEqual([
+      [
+        {
+          name: 'Country',
+          description: 'Country visited',
+          type: 'String',
+          value: 'Germany',
+        },
+        {
+          name: 'Destination',
+          description: 'Destinations within the country, if applicable',
+          type: 'String',
+          value: 'Berlin',
+        },
+      ],
+    ]);
+    expect(value.items![2]!.fields![2]!.values![0]![2]).toMatchObject({
+      name: 'Value',
+      currencyCode: 'GBP',
+      value: '1791.28',
+    });
+    expect(value.items![3]!.fields![0]).toMatchObject({
+      name: 'NumberOfProperties',
+      type: 'Int',
+      value: 1,
+    });
+    expect(value.items![4]).toMatchObject({
+      interestId: '2704',
+      registrationDate: null,
+      updatedDates: ['2015-06-05', '2017-06-30', '2024-07-23'],
+    });
+    expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+  });
+
+  it.each([
+    { registeredFrom: '2025-01-01', registeredTo: '2024-07-04' },
+    { registeredFrom: '2026-02-30' },
+    { publishedFrom: '2026-11-30', publishedTo: '2026-11-01' },
+    { publishedTo: '2026-04-31' },
+  ])('rejects invalid or reversed dates %j as invalid_date_range before I/O', async (input) => {
+    const { requests } = installInterests(() => interestsPage([]));
+    const result = await run(input);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expectFailure(result, 'invalid_date_range', 'YYYY-MM-DD');
+    expect(requests).toEqual([]);
+  });
+
+  it.each([
+    { categoryId: '0' },
+    { memberId: '2147483648' },
+    { registeredFrom: '04/07/2024' },
+    { publishedTo: 'not-a-date' },
+    { limit: 0 },
+    { limit: -5 },
+  ])('rejects malformed input %j in schema validation before I/O', async (input) => {
+    const { requests } = installInterests(() => interestsPage([]));
+    const result = await run(input);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(requests).toEqual([]);
+  });
+
+  it('defaults to 10 records and clamps over-cap limits to 20 with requestedLimit and notice', async () => {
+    const { requests } = installInterests(() => interestsPage([]));
+    const defaulted = await run();
+    expect(output(defaulted)).toMatchObject({ items: [] });
+    expect(requests.at(-1)!.searchParams.get('Take')).toBe('10');
+    expect(defaulted.structuredContent).toMatchObject({ applied: { limit: 10 }, cap: 20 });
+    expect(defaulted.structuredContent).not.toHaveProperty('requestedLimit');
+
+    for (const limit of [21, 50, Number.MAX_SAFE_INTEGER]) {
+      const capped = await run({ limit });
+      expect(capped.structuredContent).toMatchObject({
+        applied: { limit: 20 },
+        requestedLimit: limit,
+        cap: 20,
+      });
+      expect(requests.at(-1)!.searchParams.get('Take')).toBe('20');
+      expect(text(capped)).toContain(`Requested limit ${limit} is capped at 20.`);
+    }
+  });
+
+  it('returns a full 20-record page at the cap and walks cursor pages cleanly', async () => {
+    const rows = Array.from({ length: 25 }, (_, index) =>
+      donationInterest(17000 + index, `Donation ${index}`),
+    );
+    const { requests } = installInterests(paged(rows));
+    const ids: string[] = [];
+    const skips: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const result = await run({ categoryId: '3', limit: 20, ...(cursor ? { cursor } : {}) });
+      const value = output(result);
+      expect(value.delivery).toBe('full');
+      skips.push(requests.at(-1)!.searchParams.get('Skip')!);
+      ids.push(...value.items!.map((item) => item.interestId));
+      cursor = value.page!.nextCursor;
+      expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+      if (!cursor) expect(value.page).toEqual({ returned: 5, total: 25, hasMore: false });
+    } while (cursor);
+    expect(skips).toEqual(['0', '20']);
+    expect(ids).toEqual(rows.map((row) => String(row.id)));
+
+    // Past-end offset succeeds empty without inventing a nextCursor.
+    const past = advanceCollectionCursor(
+      readCollectionCursor(undefined, {
+        source: 'interests',
+        selector: 'search',
+        filters: { categoryId: '3' },
+        nativePageSize: 10,
+      }),
+      100,
+    );
+    const end = await run({ categoryId: '3', limit: 10, cursor: past });
+    expect(output(end)).toMatchObject({
+      items: [],
+      page: { returned: 0, total: 25, hasMore: false },
+    });
+    expect(text(end)).toContain('topic=interest_categories');
+  });
+
+  it('binds collection cursors to filters before I/O and resumes under a changed limit', async () => {
+    const rows = Array.from({ length: 4 }, (_, index) => donationInterest(17000 + index));
+    const { requests } = installInterests(paged(rows));
+    const first = output(await run({ categoryId: '3', limit: 1 }));
+    const cursor = first.page!.nextCursor!;
+
+    const foreign = advanceCollectionCursor(
+      readCollectionCursor(undefined, {
+        source: 'statements',
+        selector: 'search',
+        filters: { categoryId: '3' },
+        nativePageSize: 1,
+      }),
+      1,
+    );
+    for (const input of [
+      { cursor: 'bad!' },
+      { categoryId: '5', limit: 1, cursor },
+      { categoryId: '3', memberId: '5176', limit: 1, cursor },
+      { categoryId: '3', limit: 1, cursor: foreign },
+    ]) {
+      const result = await run(input);
+      expectFailure(result, 'invalid_cursor', 'same filters and no cursor or contentCursor');
+    }
+    expect(requests).toHaveLength(1);
+
+    // Resuming with a different limit advances from the cursor offset.
+    const resumed = output(await run({ categoryId: '3', limit: 3, cursor }));
+    expect(resumed.items!.map((item) => item.interestId)).toEqual(['17001', '17002', '17003']);
+    expect(resumed.page).toEqual({ returned: 3, total: 4, hasMore: false });
+  });
+
+  it('returns zero-hit guidance pointing to interest_categories and Commons/snapshot scope', async () => {
+    installInterests(() => interestsPage([], 0));
+    const result = await run({ categoryId: '999999' });
+    const value = output(result);
+    expect(value).toMatchObject({
+      delivery: 'full',
+      items: [],
+      page: { returned: 0, total: 0, hasMore: false },
+      guidance: expect.stringContaining('topic=interest_categories'),
+    });
+    expect(text(result)).toContain('topic=interest_categories');
+    expect(text(result)).toContain('latest published register snapshot');
+    expect(text(result)).toContain('ukparl_get_member');
+  });
+
+  it('normalizes blank form fields to omitted filters', async () => {
+    const { requests } = installInterests(() => interestsPage([], 0));
+    const result = await run({
+      categoryId: '',
+      memberId: ' ',
+      registeredFrom: '',
+      registeredTo: '',
+      publishedFrom: '',
+      publishedTo: '',
+      cursor: '',
+      contentCursor: '',
+    });
+    expect(output(result).filters).toEqual({});
+    expect(Object.fromEntries(requests[0]!.searchParams)).toEqual({ Skip: '0', Take: '10' });
+  });
+
+  it('reconstructs an oversized interest record through bounded contentCursor pages and detects source_changed', async () => {
+    let summary = 'Oversized donation description 文🏛️ "quote" ``` '.repeat(700);
+    installInterests(() => interestsPage([donationInterest(17617, summary)], 1));
+    const input = { categoryId: '3', limit: 1 };
+    const root = output(await run(input));
+    expect(root.delivery).toBe('outline');
+    expect(root.identity).toEqual({ interestId: '17617' });
+
+    async function retrieve(contentCursor: string): Promise<unknown> {
+      let next: string | undefined = contentCursor;
+      const fragments: string[] = [];
+      const children: [string, unknown][] = [];
+      let kind = '';
+      do {
+        const result = await run({ ...input, contentCursor: next });
+        expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(24_000);
+        expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+        const content = output(result).contentPage!;
+        kind = content.kind;
+        if (content.fragment !== undefined) fragments.push(content.fragment);
+        for (const entry of content.entries ?? [])
+          children.push([
+            entry.path.split('/').at(-1)!,
+            entry.jsonValue === undefined
+              ? await retrieve(entry.contentCursor)
+              : JSON.parse(entry.jsonValue),
+          ]);
+        next = content.nextCursor;
+      } while (next);
+      return fragments.length
+        ? JSON.parse(fragments.join(''))
+        : kind === 'array'
+          ? children.map(([, value]) => value)
+          : Object.fromEntries(children);
+    }
+
+    const reconstructed: Record<string, unknown> = {};
+    for (const entry of root.contentPage!.entries!)
+      reconstructed[entry.path.slice(1)] =
+        entry.jsonValue === undefined
+          ? await retrieve(entry.contentCursor)
+          : JSON.parse(entry.jsonValue);
+    expect(reconstructed).toMatchObject({
+      items: [{ interestId: '17617', summary, detailLevel: 'complete' }],
+      page: { returned: 1, total: 1, hasMore: false },
+    });
+
+    // Mutating source invalidates the contentCursor with source_changed.
+    summary = 'Changed summary';
+    const changed = await run({
+      ...input,
+      contentCursor: root.contentPage!.entries![0]!.contentCursor,
+    });
+    expect(changed.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.Conflict, data: { reason: 'source_changed' } },
+    });
+    expectFailure(changed, 'source_changed', 'no contentCursor');
+  });
+
+  it.each([
+    {
+      answer: 'HTTP 400',
+      respond: () => new Response(null, { status: 400 }),
+      code: JsonRpcErrorCode.InvalidParams,
+      reason: 'http_invalid_params',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 401',
+      respond: () => new Response(null, { status: 401 }),
+      code: JsonRpcErrorCode.Unauthorized,
+      reason: 'http_unauthorized',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 403',
+      respond: () => new Response(null, { status: 403 }),
+      code: JsonRpcErrorCode.Forbidden,
+      reason: 'http_forbidden',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 404 from interests list route',
+      respond: () => new Response(null, { status: 404 }),
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      reason: 'http_route_missing',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 408',
+      respond: () => new Response(null, { status: 408 }),
+      code: JsonRpcErrorCode.Timeout,
+      reason: 'http_timeout',
+      retryable: true,
+      attempts: 3,
+    },
+    {
+      answer: 'HTTP 409',
+      respond: () => new Response(null, { status: 409 }),
+      code: JsonRpcErrorCode.Conflict,
+      reason: 'http_conflict',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 422',
+      respond: () => new Response(null, { status: 422 }),
+      code: JsonRpcErrorCode.InvalidParams,
+      reason: 'http_invalid_params',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 425',
+      respond: () => new Response(null, { status: 425 }),
+      code: JsonRpcErrorCode.Timeout,
+      reason: 'http_timeout',
+      retryable: true,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 429',
+      respond: () => new Response(null, { status: 429, headers: { 'Retry-After': '0' } }),
+      code: JsonRpcErrorCode.RateLimited,
+      reason: 'http_rate_limited',
+      retryable: true,
+      attempts: 3,
+    },
+    {
+      answer: 'HTTP 302',
+      respond: () => new Response(null, { status: 302 }),
+      code: JsonRpcErrorCode.InvalidRequest,
+      reason: 'http_invalid_request',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 500',
+      respond: () => new Response(null, { status: 500 }),
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      reason: 'http_server_error',
+      retryable: undefined,
+      attempts: 3,
+    },
+    {
+      answer: 'HTTP 200 HTML page',
+      respond: () =>
+        new Response('<!doctype html><html><body>Maintenance</body></html>', {
+          headers: { 'Content-Type': 'text/html' },
+        }),
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      reason: 'upstream_html',
+      retryable: true,
+      attempts: 3,
+    },
+    {
+      answer: 'HTTP 200 non-JSON text',
+      respond: () =>
+        new Response('temporarily unavailable', { headers: { 'Content-Type': 'text/plain' } }),
+      code: JsonRpcErrorCode.SerializationError,
+      reason: 'upstream_not_json',
+      retryable: undefined,
+      attempts: 1,
+    },
+    {
+      answer: 'HTTP 200 schema mismatch',
+      respond: () => Response.json({ skip: 0, take: 10, totalResults: 'bad', items: [] }),
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      reason: 'upstream_contract_mismatch',
+      retryable: false,
+      attempts: 1,
+    },
+    {
+      answer: 'network failure',
+      respond: () =>
+        Promise.reject(
+          new TypeError('fetch failed', {
+            cause: Object.assign(new Error('socket reset'), { code: 'ECONNRESET' }),
+          }),
+        ),
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      reason: 'network_error',
+      retryable: true,
+      attempts: 3,
+    },
+  ])(
+    'renders $answer through the production exchange as $reason with declared recovery',
+    async ({ respond, code, reason, retryable, attempts }) => {
+      vi.useFakeTimers();
+      const requests = installProduction(respond);
+      const pending = run({ categoryId: '3' });
+      await vi.runAllTimersAsync();
+      const result = await pending;
+      const { recovery } = declared(reason);
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        error: { code, data: { reason, recovery: { hint: recovery } } },
+      });
+      const { data } = (result.structuredContent as { error: { data: object } }).error;
+      if (retryable === undefined) expect(data).not.toHaveProperty('retryable');
+      else expect(data).toMatchObject({ retryable });
+      expect(text(result)).toContain(`Recovery: ${recovery}`);
+      expect(requests()).toBe(attempts);
+    },
+  );
+
+  it('reports call_deadline_exceeded on a stalled upstream', async () => {
+    vi.useFakeTimers();
+    installInterests(
+      (_url, signal) =>
+        new Promise<Response>((_resolve, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+        ),
+    );
+    const pending = run({ categoryId: '3' });
+    await vi.advanceTimersByTimeAsync(45_000);
+    const result = await pending;
+    expect(result.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.Timeout },
+    });
+    expectFailure(result, 'call_deadline_exceeded');
+  });
+
+  it('reports queue_full when the Interests origin queue is saturated', async () => {
+    let started = 0;
+    const twoStarted = Promise.withResolvers<void>();
+    installInterests(
+      (_url, signal) =>
+        new Promise<Response>((_resolve, reject) => {
+          started++;
+          if (started === 2) twoStarted.resolve();
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }),
+    );
+    const controllers = Array.from({ length: 34 }, () => new AbortController());
+    const calls = controllers.map((controller) =>
+      getParliamentHttp().beginCall(createMockContext({ signal: controller.signal })),
+    );
+    const pending = calls.map((call) =>
+      getInterestsService()
+        .search(call, {}, 0, 10)
+        .catch((error: unknown) => error),
+    );
+    await twoStarted.promise;
+    const result = await run();
+    expect(result.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.RateLimited },
+    });
+    expectFailure(result, 'queue_full', 'same selection');
+    for (const controller of controllers) controller.abort();
+    await Promise.all(pending);
+    for (const call of calls) call[Symbol.dispose]();
+    expect(started).toBe(2);
+  });
+});

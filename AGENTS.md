@@ -2,7 +2,7 @@
 
 **Server:** uk-parliament-mcp-server
 **Version:** 0.3.0
-**Framework:** [@cyanheads/mcp-ts-core](https://www.npmjs.com/package/@cyanheads/mcp-ts-core) `^0.13.24`
+**Framework:** [@cyanheads/mcp-ts-core](https://www.npmjs.com/package/@cyanheads/mcp-ts-core) `^0.13.26`
 **Engines:** Bun ≥1.4.4, Node ≥24.0.0
 **MCP SDK:** `@modelcontextprotocol/server` ^2.4.0
 **Zod:** ^4.6.7
@@ -50,7 +50,7 @@ Tailor suggestions to what's actually missing or stale — don't recite the full
 
 ### Tool boundaries
 
-Read `src/mcp-server/tools/definitions/ukparl-search-bills.tool.ts` for summary discovery and `ukparl-get-member.tool.ts` for section selection. All eleven tools are read-only, idempotent, and open-world. No resource or prompt definitions are registered; `resources/list` carries only the published skill, `skill://uk-parliament-guide/SKILL.md`.
+Read `src/mcp-server/tools/definitions/ukparl-search-bills.tool.ts` for summary discovery and `ukparl-get-member.tool.ts` for section selection. All twelve tools are read-only, idempotent, and open-world. No resource or prompt definitions are registered; `resources/list` carries only the published skill, `skill://uk-parliament-guide/SKILL.md`.
 
 - Validate mode/section combinations before I/O; never silently drop an incompatible filter. Resolve filter IDs through `ukparl_lookup_reference`.
 - Start a disposable call with `using call = getParliamentHttp().beginCall(ctx)`; share it across every related request so cancellation and the 45-second deadline cover the entire operation.
@@ -59,9 +59,9 @@ Read `src/mcp-server/tools/definitions/ukparl-search-bills.tool.ts` for summary 
 
 ### Sources and identifiers
 
-Seven official API origins are fixed in `src/services/parliament-http/parliament-http-service.ts`. Requests are HTTPS GETs with verified relative routes and query allowlists; published links remain output data, never request targets. No server-specific environment variables, API keys, persisted corpus, or personal-data cache are used.
+Eight official API origins are fixed in `src/services/parliament-http/parliament-http-service.ts`. Requests are HTTPS GETs with verified relative routes and query allowlists; published links remain output data, never request targets. No server-specific environment variables, API keys, persisted corpus, or personal-data cache are used.
 
-Keep bill-specific stage occurrences distinct from reference stage IDs, division IDs scoped to their House, question and statement IDs distinct from UINs, and committee person IDs distinct from Members API join keys. Search records are summaries. Only supplied authoritative legislation.gov.uk links establish a statute handoff. Preserve source coverage caveats, especially Hansard's incomplete historical coverage.
+Keep bill-specific stage occurrences distinct from reference stage IDs, division IDs scoped to their House, question and statement IDs distinct from UINs, and committee person IDs distinct from Members API join keys. Bill, member, division, question, and statement search records are summaries; `ukparl_search_interests` returns complete records from the House of Commons latest published register snapshot only. Only supplied authoritative legislation.gov.uk links establish a statute handoff. Preserve source coverage caveats, especially Hansard's incomplete historical coverage.
 
 ### Context used here
 
@@ -122,7 +122,7 @@ See framework CLAUDE.md and the `api-errors` skill for the full auto-classificat
 
 ```text
 src/
-  index.ts                             # Eleven tools and the published skills; stateless HTTP default
+  index.ts                             # Twelve tools and the published skills; stateless HTTP default
   mcp-server/tools/definitions/         # ukparl-*.tool.ts
   services/
     parliament-http/                   # Fixed origins, queues, cursors, delivery, answering-body check
@@ -134,6 +134,7 @@ src/
     questions/                         # Written questions and answers
     statements/                        # Written ministerial statements
     committees/                        # Committee business and evidence metadata
+    interests/                         # Commons Register of Interests search and category reference
 skills/
   uk-parliament-guide/SKILL.md         # Published agent skill: identifier chains and gates, served over MCP
 ```
@@ -217,7 +218,7 @@ When you complete a skill's checklist, check the boxes and add a completion time
 | `bun run audit:fix` | `bun audit fix` — upgrade vulnerable packages to the lowest safe version within existing ranges (`--dry-run` previews, `--latest` rewrites ranges). First response when `devcheck` flags a transitive advisory; then `bun update <name>`, then `bun dedupe` |
 | `bun run audit:refresh` | Delete `bun.lock` and reinstall. Last resort after `audit:fix`, `bun update <name>`, and `bun dedupe` — re-resolves every ranged dep (the framework pin included) and rewrites the lockfile as `lockfileVersion: 2` |
 | `bun run lint:mcp` | Run the MCP definition linter standalone (rule catalog: `api-linter` skill) |
-| `bun run lint:packaging` | Packaging surface checks — `server.json`/`manifest.json` env-var parity, `.mcpbignore` coverage, plugin manifests, the published `skills/` tree (run by devcheck) |
+| `bun run lint:packaging` | Packaging surface checks — `package.json` `author`, `server.json`/`manifest.json` env-var parity, `.mcpbignore` coverage, plugin manifests, the published `skills/` tree (run by devcheck) |
 | `bun run list-skills` | Print the skill registry |
 | `bun run tree` | Generate directory structure doc |
 | `bun run format` | Auto-fix formatting (safe fixes only) |
@@ -235,11 +236,11 @@ When you complete a skill's checklist, check the boxes and add a completion time
 
 ## Bundling
 
-`npm run bundle` produces a `.mcpb` extension bundle for one-click install in Claude Desktop. `mcpb pack` reads `.mcpbignore`, not `.gitignore`, so excluded root paths need root-anchored lines (`/docs/`, never `docs/`, which also strips dependency docs). Root `skills/` ships on purpose. The pack step runs `scripts/clean-mcpb.ts`, which prunes dev dependencies and strips dependency-shipped agent docs (agent directories and `AGENTS.md`/`CLAUDE.md` at a package's root, `SKILL.md` anywhere; a `skills/` deeper in a package is runtime code and stays), platform-specific native bindings, node-gyp build output containing machine paths (compiled `*.node` addons stay), and build-only framework files and `better-sqlite3` C sources. DataCanvas's optional DuckDB native is omitted from portable bundles; canvas tools report an install hint while other tools work normally. MCPB is stdio-only. Consumers who do not need it can delete `manifest.json` and `.mcpbignore`; `lint:packaging` skips cleanly.
+`npm run bundle` produces a `.mcpb` extension bundle for one-click install in Claude Desktop. `mcpb pack` reads `.mcpbignore`, not `.gitignore`, so excluded root paths need root-anchored lines (`/docs/`, never `docs/`, which also strips dependency docs). Root `skills/` ships on purpose. The pack step runs `scripts/clean-mcpb.ts`, which prunes dev dependencies and strips dependency-shipped agent docs (agent directories and `AGENTS.md`/`CLAUDE.md` at a package's root, `SKILL.md` anywhere; a `skills/` deeper in a package is runtime code and stays), platform-specific native bindings, node-gyp build output containing machine paths (compiled `*.node` addons stay), build-only framework files and `better-sqlite3` C sources, and dependency test suites (`test/`, `tests/`, `__tests__/` at a package's root, and `*.test.*`/`*.spec.*` scripts anywhere; a `tests/` deeper in a package can be runtime code and stays). DataCanvas's optional DuckDB native is omitted from portable bundles; canvas tools report an install hint while other tools work normally. MCPB is stdio-only. Consumers who do not need it can delete `manifest.json` and `.mcpbignore`; `lint:packaging` skips cleanly.
 
 **Adding an env var requires both files:** `server.json` (registry discovery, `environmentVariables[]`) and `manifest.json` (bundle install UX, `mcp_config.env` + `user_config`). `lint:packaging` (run by `devcheck`) verifies the env var names match, that every `user_config` option is wired into `mcp_config.env` as `"X": "${user_config.X}"` (the host substitutes nothing else — `"${X}"` reaches the server as that literal string), and that an optional string option carries `"default": ""`.
 
-**README install badges** (Claude Desktop `.mcpb`, Cursor, VS Code) and the `base64` / `encodeURIComponent` config-generation commands are ship-time concerns — run the `polish-docs-meta` skill, which carries the badge format, layout, and generation snippets in `framework-skills/polish-docs-meta/references/readme.md`.
+**README install badges** (Claude Desktop `.mcpb`, Codex, GitHub Copilot) and the `encodeURIComponent` config-generation command are ship-time concerns — run the `polish-docs-meta` skill, which carries the badge format, layout, and generation snippets in `framework-skills/polish-docs-meta/references/readme.md`.
 
 ---
 
@@ -293,7 +294,7 @@ import { getParliamentHttp } from '@/services/parliament-http/parliament-http-se
 
 ## Checklist
 
-- [ ] Zod schemas: all fields have `.describe()`, only JSON-Schema-serializable types (no `z.custom()`, `z.date()`, `z.transform()`, `z.bigint()`, `z.symbol()`, `z.void()`, `z.map()`, `z.set()`, `z.function()`, `z.nan()`)
+- [ ] Zod schemas: all fields have `.describe()`, only JSON-Schema-serializable types (no `z.custom()`, `z.date()`, `z.bigint()`, `z.symbol()`, `z.void()`, `z.map()`, `z.set()`, `z.function()`, `z.nan()`; no `.transform()` in `output`, though one in `input` lists as its input type)
 - [ ] Optional nested objects: handler guards for empty inner values from form-based clients (`if (input.obj?.field && ...)`, not just `if (input.obj)`). When regex/length constraints matter, use `z.union([z.literal(''), z.string().regex(...).describe(...)])` — literal variants are exempt from `describe-on-fields`.
 - [ ] JSDoc `@fileoverview` + `@module` on every file
 - [ ] `ctx.log` for logging, `ctx.state` for storage
@@ -302,7 +303,7 @@ import { getParliamentHttp } from '@/services/parliament-http/parliament-http-se
 - [ ] If wrapping external API: raw/domain/output schemas reviewed against real upstream sparsity/nullability before finalizing required vs optional fields
 - [ ] If wrapping external API: normalization and `format()` preserve uncertainty; do not fabricate facts from missing upstream data
 - [ ] If wrapping external API: tests include at least one sparse payload case with omitted upstream fields
-- [ ] Registered directly in the `createApp()` tools array; eleven tools, no resources or prompts
+- [ ] Registered directly in the `createApp()` tools array; twelve tools, no resources or prompts
 - [ ] Tests use `createMockContext()` from `@cyanheads/mcp-ts-core/testing`
 - [ ] Root `plugin.json` and `mcp.json` populated for Agent Plugins 1.0.0: manifest metadata from `package.json`, unscoped name, one stdio server using `npx -y <full package name>`, and only the fixed `env` shared with `.codex-plugin/mcp.json`. Keep the Codex overlay's `mcpServers` pointer so it forwards any declared `env_vars`.
 - [ ] `.codex-plugin/plugin.json` populated — `name`, `version`, `description`, `repository`, `license` from `package.json`; `interface.displayName` = the unscoped repo name (never the npm scope — `lint:packaging` enforces this); `interface.shortDescription` from `package.json` description
