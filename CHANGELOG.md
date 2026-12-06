@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.4.0](changelog/0.4.x/0.4.0.md) — 2026-12-05
+
+Adds ukparl_search_interests for the Commons Register of Interests, constituency area browse, Hansard speaking-order section paging, decimal-string join keys, reference topics, opt-in usage reports, and Bills/Questions/Statements fixes.
+
 ## [0.3.0](changelog/0.3.x/0.3.0.md) — 2026-11-28 · ⚠️ Breaking
 
 A new ukparl_get_constituency tool for seats, their MPs and election results; every upstream failure now carries a typed reason; ukparl_search_questions IDs become decimal strings; ukparl_search_divisions first pages report the official total.
