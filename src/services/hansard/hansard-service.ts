@@ -3,6 +3,7 @@
  * @module services/hansard/hansard-service
  */
 import type { z } from '@cyanheads/mcp-ts-core';
+import { invalidParams } from '@cyanheads/mcp-ts-core/errors';
 import {
   invalidCursor,
   pageFor,
@@ -18,6 +19,7 @@ import {
 import type { House } from '../parliament-http/parliament-models.js';
 import {
   HansardItemSchema,
+  type HansardSectionOrderSchema,
   type HansardSortOrderSchema,
   type RawHansardItemSchema,
   RawHansardSearchSchema,
@@ -32,6 +34,7 @@ export interface HansardSearchInput {
   limit: number;
   memberId?: string | undefined;
   query?: string | undefined;
+  sectionOrder?: z.infer<typeof HansardSectionOrderSchema> | undefined;
   sortOrder?: z.infer<typeof HansardSortOrderSchema> | undefined;
   startDate?: string | undefined;
 }
@@ -98,6 +101,17 @@ export class HansardService {
 
   /** Search Spoken contributions without claiming this is a complete debate transcript. */
   async search(input: HansardSearchInput, call: ParliamentCall) {
+    const conflicts: string[] = [];
+    if (input.sectionOrder !== undefined && !input.debateSectionId)
+      conflicts.push(
+        'sectionOrder requires debateSectionId; omit sectionOrder or supply debateSectionId.',
+      );
+    if (input.sectionOrder === 'speaking' && input.query !== undefined)
+      conflicts.push(
+        'sectionOrder=speaking is incompatible with query (the source orders text matches by rank, not speaking order); omit query or use sectionOrder=source.',
+      );
+    if (conflicts.length)
+      throw invalidParams(conflicts.join(' '), { reason: 'invalid_mode_arguments' });
     const { cursor: cursorText, limit, ...filters } = input;
     const cursor = readCollectionCursor(cursorText, {
       source: 'hansard',
@@ -107,7 +121,7 @@ export class HansardService {
     });
     if (cursor.nativePage !== undefined || cursor.intraPageOffset !== undefined)
       return invalidCursor();
-    const query = {
+    const baseQuery = {
       'queryParameters.searchTerm': input.query,
       'queryParameters.memberId': input.memberId === undefined ? undefined : Number(input.memberId),
       'queryParameters.house':
@@ -117,23 +131,52 @@ export class HansardService {
       'queryParameters.debateSectionId':
         input.debateSectionId === undefined ? undefined : Number(input.debateSectionId),
       'queryParameters.orderBy': input.sortOrder,
-      'queryParameters.skip': cursor.offset,
-      'queryParameters.take': limit,
-      'queryParameters.outputType': 'List',
     };
-    const result = await this.http.get(
-      call,
-      'hansard',
-      '/search/contributions/Spoken.json',
-      RawHansardSearchSchema,
-      query,
-      Object.keys(query),
-    );
-    if (result.data.Results.length === 0 && cursor.offset < result.data.TotalResultCount)
-      throw contractMismatch(
-        'Hansard returned an empty page before its reported pagination total.',
+    const fetchPage = async (skip: number, take: number) => {
+      const query = {
+        ...baseQuery,
+        'queryParameters.skip': skip,
+        'queryParameters.take': take,
+        'queryParameters.outputType': 'List',
+      };
+      const page = await this.http.get(
+        call,
+        'hansard',
+        '/search/contributions/Spoken.json',
+        RawHansardSearchSchema,
+        query,
+        Object.keys(query),
       );
-    const items = result.data.Results.map(normalize);
+      if (page.data.Results.length === 0 && skip < page.data.TotalResultCount)
+        throw contractMismatch(
+          'Hansard returned an empty page before its reported pagination total.',
+        );
+      return page;
+    };
+    let result: Awaited<ReturnType<typeof fetchPage>>;
+    let items: z.infer<typeof HansardItemSchema>[];
+    if (input.sectionOrder === 'speaking') {
+      const probe = await fetchPage(0, 1);
+      const total = probe.data.TotalResultCount;
+      if (total === 0 || cursor.offset >= total) {
+        result = probe;
+        items = [];
+      } else if (total === 1 && cursor.offset === 0 && probe.data.Results.length === 1) {
+        result = probe;
+        items = probe.data.Results.map(normalize);
+      } else {
+        const remaining = total - cursor.offset;
+        result = await fetchPage(Math.max(0, remaining - limit), Math.min(limit, remaining));
+        items = result.data.Results.map(normalize).reverse();
+        if (items.length === 0 && cursor.offset < result.data.TotalResultCount)
+          throw contractMismatch(
+            'Hansard returned an empty page before its reported pagination total.',
+          );
+      }
+    } else {
+      result = await fetchPage(cursor.offset, limit);
+      items = result.data.Results.map(normalize);
+    }
     const collection = collectionOf(items, (shown) => ({
       ...(input.query ? { query: input.query } : {}),
       source: result.source,

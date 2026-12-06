@@ -796,4 +796,168 @@ describe('ukparl_search_hansard', () => {
       ),
     ).toBe(true);
   });
+
+  it('walks a debateSectionId in speaking order across cursors, respects memberId/sortOrder, and binds sectionOrder to cursors', async () => {
+    // Upstream serves contributions strictly descending by OrderInDebateSection.
+    const orders = [164, 90, 45, 22, 11, 7, 6, 5, 3, 2];
+    const rows = orders.map((order, index) => ({
+      ...contribution(1000 + index),
+      DebateSectionId: 4979578,
+      OrderInDebateSection: order,
+      Rank: 0,
+    }));
+    const requests = installHansard(windowed(rows));
+    const collected: number[] = [];
+    let cursor: string | undefined;
+    let firstCursor: string | undefined;
+    for (let pageIndex = 0; pageIndex < 4; pageIndex++) {
+      const result = await runToolContract(ukparlSearchHansard, {
+        debateSectionId: '4979578',
+        memberId: '42',
+        sortOrder: 'SittingDateAsc',
+        sectionOrder: 'speaking',
+        limit: 4,
+        ...(cursor ? { cursor } : {}),
+      });
+      const value = output(result);
+      expect(result.structuredContent).toMatchObject({
+        applied: {
+          debateSectionId: '4979578',
+          memberId: '42',
+          sortOrder: 'SittingDateAsc',
+          sectionOrder: 'speaking',
+        },
+      });
+      for (const item of value.items!) collected.push(item.orderInDebateSection!);
+      if (!firstCursor) firstCursor = value.page!.nextCursor;
+      cursor = value.page!.nextCursor;
+      if (!cursor) break;
+    }
+    expect(collected).toEqual([2, 3, 5, 6, 7, 11, 22, 45, 90, 164]);
+    // Cursor bound to sectionOrder=speaking rejects sectionOrder=source and omitted sectionOrder before I/O.
+    const countBefore = requests.length;
+    for (const mismatched of [
+      {
+        debateSectionId: '4979578',
+        memberId: '42',
+        sortOrder: 'SittingDateAsc',
+        sectionOrder: 'source',
+        cursor: firstCursor,
+      },
+      {
+        debateSectionId: '4979578',
+        memberId: '42',
+        sortOrder: 'SittingDateAsc',
+        cursor: firstCursor,
+      },
+    ]) {
+      const res = await runToolContract(ukparlSearchHansard, mismatched);
+      error(res, 'invalid_cursor');
+    }
+    expect(requests).toHaveLength(countBefore);
+    // Past-end speaking cursor issues only the take=1 probe.
+    const pastCursor = advanceCollectionCursor(
+      readCollectionCursor(undefined, {
+        source: 'hansard',
+        selector: 'spoken',
+        filters: { debateSectionId: '4979578', sectionOrder: 'speaking' },
+        nativePageSize: 4,
+      }),
+      50,
+    );
+    const past = output(
+      await runToolContract(ukparlSearchHansard, {
+        debateSectionId: '4979578',
+        sectionOrder: 'speaking',
+        limit: 4,
+        cursor: pastCursor,
+      }),
+    );
+    expect(past.items).toEqual([]);
+    expect(past.page).toEqual({ returned: 0, total: 10, hasMore: false });
+    expect(requests).toHaveLength(countBefore + 1);
+    expect(requests.at(-1)!.searchParams.get('queryParameters.take')).toBe('1');
+  });
+
+  it('rejects incompatible sectionOrder combinations before I/O and keeps omitted sectionOrder valid', async () => {
+    const requests = installHansard(() => spoken([contribution()]));
+    const noSection = await runToolContract(ukparlSearchHansard, { sectionOrder: 'speaking' });
+    error(noSection, 'invalid_mode_arguments');
+    expect(text(noSection)).toContain('sectionOrder requires debateSectionId');
+
+    const sourceNoSection = await runToolContract(ukparlSearchHansard, { sectionOrder: 'source' });
+    error(sourceNoSection, 'invalid_mode_arguments');
+    expect(text(sourceNoSection)).toContain('sectionOrder requires debateSectionId');
+
+    const withQuery = await runToolContract(ukparlSearchHansard, {
+      debateSectionId: '4979578',
+      sectionOrder: 'speaking',
+      query: 'amendment',
+    });
+    error(withQuery, 'invalid_mode_arguments');
+    expect(text(withQuery)).toContain('sectionOrder=speaking is incompatible with query');
+
+    const both = await runToolContract(ukparlSearchHansard, {
+      sectionOrder: 'speaking',
+      query: 'amendment',
+    });
+    error(both, 'invalid_mode_arguments');
+    expect(text(both)).toContain('sectionOrder requires debateSectionId');
+    expect(text(both)).toContain('sectionOrder=speaking is incompatible with query');
+    expect(requests).toHaveLength(0);
+
+    // Omitted or blank sectionOrder without debateSectionId remains valid and is not echoed in applied.
+    for (const input of [{ query: 'amendment' }, { query: 'amendment', sectionOrder: '' }]) {
+      const ok = await runToolContract(ukparlSearchHansard, input);
+      output(ok);
+      const wire = JSON.parse(JSON.stringify(ok.structuredContent)) as { applied: object };
+      expect(wire.applied).not.toHaveProperty('sectionOrder');
+    }
+    expect(HansardItemSchema.shape.rank.description).toMatch(
+      /rank descending within a sitting date/i,
+    );
+    expect(ukparlSearchHansard.input.shape.debateSectionId.description).toMatch(
+      /sectionOrder=speaking/,
+    );
+  });
+
+  it('repages and reconstructs oversized contributions via contentCursor under sectionOrder=speaking', async () => {
+    const bigText = '<p>Oversized speaking contribution 文🏛️</p>'.repeat(1000);
+    // Upstream descending: order 5 (small), order 4 (small), order 3 (BIG), order 2 (small), order 1 (small).
+    const rows = [
+      { ...contribution(5), DebateSectionId: 4979578, OrderInDebateSection: 5 },
+      { ...contribution(4), DebateSectionId: 4979578, OrderInDebateSection: 4 },
+      {
+        ...contribution(3),
+        DebateSectionId: 4979578,
+        OrderInDebateSection: 3,
+        ContributionTextFull: bigText,
+      },
+      { ...contribution(2), DebateSectionId: 4979578, OrderInDebateSection: 2 },
+      { ...contribution(1), DebateSectionId: 4979578, OrderInDebateSection: 1 },
+    ];
+    installHansard(windowed(rows));
+    const baseInput = { debateSectionId: '4979578', sectionOrder: 'speaking', limit: 5 };
+    const page1 = output(await runToolContract(ukparlSearchHansard, baseInput));
+    expect(page1.delivery).toBe('full');
+    expect(page1.items!.map((row) => row.orderInDebateSection)).toEqual([1, 2]);
+    expect(page1.page).toMatchObject({ returned: 2, total: 5, hasMore: true });
+
+    const page2Input = { ...baseInput, cursor: page1.page!.nextCursor! };
+    const page2 = output(await runToolContract(ukparlSearchHansard, page2Input));
+    expect(page2.delivery).toBe('outline');
+    const rebuilt = (await reconstruct(page2Input, page2)) as {
+      items: Array<{ orderInDebateSection: number; text: string }>;
+      page: { returned: number; total: number; hasMore: boolean; nextCursor: string };
+    };
+    expect(rebuilt.items.map((row) => row.orderInDebateSection)).toEqual([3]);
+    expect(rebuilt.items[0]!.text).toBe(bigText);
+
+    const page3 = output(
+      await runToolContract(ukparlSearchHansard, { ...baseInput, cursor: rebuilt.page.nextCursor }),
+    );
+    expect(page3.delivery).toBe('full');
+    expect(page3.items!.map((row) => row.orderInDebateSection)).toEqual([4, 5]);
+    expect(page3.page).toEqual({ returned: 2, total: 5, hasMore: false });
+  });
 });

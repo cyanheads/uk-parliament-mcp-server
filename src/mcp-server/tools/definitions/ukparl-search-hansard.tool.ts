@@ -8,6 +8,7 @@ import {
   HANSARD_COVERAGE,
   HansardCoverageSchema,
   HansardItemSchema,
+  HansardSectionOrderSchema,
   HansardSortOrderSchema,
 } from '@/services/hansard/hansard-schemas.js';
 import { getHansardService } from '@/services/hansard/hansard-service.js';
@@ -35,7 +36,7 @@ const LIMIT_CAP = 100;
 export const ukparlSearchHansard = tool('ukparl_search_hansard', {
   title: 'Search spoken Hansard',
   description:
-    'Search spoken Westminster Hansard contributions by topic, member, House, date or numeric debateSectionId. Results run newest sitting first; sortOrder=SittingDateAsc starts from the oldest sitting. Returns full source contribution text where supplied, including HTML; previews are labelled summaries. Repeat with a returned debateSectionId to search that section, which does not establish an entire debate transcript. Historical completeness is not guaranteed, including the 2004–2006 website warning despite some API records. Use ukparl_lookup_reference topic=coverage for archive guidance. Follow collection cursors unchanged and contentCursor for lossless oversized contributions; retry timeouts with shorter date windows.',
+    'Search spoken Westminster Hansard contributions by topic, member, House, date or numeric debateSectionId. Results run newest sitting first; sortOrder=SittingDateAsc starts from the oldest sitting. Returns full source contribution text where supplied, including HTML; previews are labelled summaries. Repeat with a returned debateSectionId to read that section (pass sectionOrder=speaking without query for chronological speaking order), which does not establish an entire debate transcript. Historical completeness is not guaranteed, including the 2004–2006 website warning despite some API records. Use ukparl_lookup_reference topic=coverage for archive guidance. Follow collection cursors unchanged and contentCursor for lossless oversized contributions; retry timeouts with shorter date windows.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     query: optionalText(z.string().trim().min(1)).describe(
@@ -54,10 +55,13 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
       'Inclusive latest sitting date, real YYYY-MM-DD; must not precede startDate.',
     ),
     debateSectionId: optionalText(IdSchema).describe(
-      'Returned numeric debateSectionId, distinct from external debate IDs. A section is one sitting, so either sortOrder keeps its source order, highest orderInDebateSection first; sort by orderInDebateSection to read it in sequence.',
+      'Returned numeric debateSectionId, distinct from external IDs. Sections keep reverse source order; pass sectionOrder=speaking (without query) for ascending orderInDebateSection.',
+    ),
+    sectionOrder: optionalText(HansardSectionOrderSchema).describe(
+      'Section order: speaking (ascending orderInDebateSection; no query) or source (reverse). Requires debateSectionId.',
     ),
     sortOrder: optionalText(HansardSortOrderSchema).describe(
-      'Sitting-date order: SittingDateDesc (newest first, the source default) or SittingDateAsc (oldest first). Contributions within one sitting keep source order.',
+      'Sitting-date order: SittingDateDesc (newest first, the source default) or SittingDateAsc (oldest first). Contributions within one sitting keep source order unless sectionOrder=speaking.',
     ),
     limit: z
       .number()
@@ -69,7 +73,7 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
         `Requested whole contributions; default 5, cap ${LIMIT_CAP}; larger safe integers are capped with a notice.`,
       ),
     cursor: optionalText(z.string().min(1)).describe(
-      'Opaque collection continuation; repeat the same filters and sortOrder. It resumes at its offset under any limit.',
+      'Opaque collection continuation; repeat the same filters, sortOrder and sectionOrder. It resumes at its offset under any limit.',
     ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Opaque lossless content continuation; preserve original selection and collection cursor.',
@@ -87,7 +91,9 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
     items: z
       .array(HansardItemSchema.describe('One source Spoken contribution with exact text.'))
       .optional()
-      .describe('Whole Spoken contributions ordered by sitting date per sortOrder, not by rank.'),
+      .describe(
+        'Whole Spoken contributions ordered by sitting date per sortOrder (text searches order by rank descending within a sitting date), or ascending by orderInDebateSection when sectionOrder=speaking.',
+      ),
     page: PageSchema.optional().describe(
       'Actual emitted whole-item continuation, independent of content delivery.',
     ),
@@ -125,6 +131,9 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
         startDate: z.string().optional().describe('Applied inclusive start date, unchanged.'),
         endDate: z.string().optional().describe('Applied inclusive end date, unchanged.'),
         debateSectionId: z.string().optional().describe('Applied numeric section filter.'),
+        sectionOrder: HansardSectionOrderSchema.optional().describe(
+          'Applied section order; absent when omitted.',
+        ),
         sortOrder: HansardSortOrderSchema.optional().describe(
           'Applied sitting-date order; absent when the source default applies.',
         ),
@@ -227,6 +236,14 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
       recovery:
         'Check the selected identifiers and filters, then repeat ukparl_search_hansard; report a persistent redirect or unsupported response.',
       retryable: false,
+    },
+    {
+      reason: 'invalid_mode_arguments',
+      code: JsonRpcErrorCode.InvalidParams,
+      when: 'sectionOrder is supplied without debateSectionId, or sectionOrder=speaking is combined with query.',
+      recovery:
+        'Supply debateSectionId when using sectionOrder, and omit query or use sectionOrder=source, then repeat ukparl_search_hansard.',
+      thrownBy: 'service',
     },
     {
       reason: 'invalid_cursor',

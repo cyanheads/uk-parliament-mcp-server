@@ -6,6 +6,8 @@ import { z } from '@cyanheads/mcp-ts-core';
 
 /** Official Spoken sitting-date ordering; omission keeps the source default, newest sitting first. */
 export const HansardSortOrderSchema = z.enum(['SittingDateAsc', 'SittingDateDesc']);
+/** Ordering within a debateSectionId section: speaking (earliest first) or source (reverse). */
+export const HansardSectionOrderSchema = z.enum(['speaking', 'source']);
 /** Coverage facts do not establish an API lower bound or continuous completeness. */
 export const HANSARD_COVERAGE = {
   source: 'spoken_api' as const,
@@ -164,7 +166,7 @@ export const HansardItemSchema = z.object({
     .nullable()
     .optional()
     .describe(
-      'Source search rank, not a synthesized score; results follow sitting date, not rank, and rank is 0 without search text.',
+      'Source search rank, not a synthesized score; text searches order by rank descending within a sitting date, and rank is 0 without search text.',
     ),
   contributionUrl: z
     .string()
