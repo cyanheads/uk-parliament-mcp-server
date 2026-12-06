@@ -249,13 +249,74 @@ describe('ukparl_search_statements', () => {
     },
   );
 
-  it('rejects an answering-body ID absent from the reference before the statements request', async () => {
+  it('rejects unknown answering-body IDs in input order before the statements request', async () => {
     const { requests } = installStatements((url) =>
       url.hostname.startsWith('members-') ? answeringBodies(35) : page([]),
     );
-    const result = await run({ answeringBodyIds: ['13', '999'] });
-    expectFailure(result, 'unknown_reference_id', 'topic=answering_bodies');
-    expect(requests.map((url) => url.pathname)).toEqual(['/api/Reference/AnsweringBodies']);
+    const single = await run({ answeringBodyIds: ['13', '999'] });
+    expectFailure(
+      single,
+      'unknown_reference_id',
+      'answeringBodyIds 999 is not an answering-body ID',
+      'topic=answering_bodies',
+    );
+    const multi = await run({ answeringBodyIds: ['14', '99999', '88888', '099999'] });
+    expect(multi.structuredContent).toMatchObject({
+      error: {
+        message:
+          'answeringBodyIds 99999, 88888 are not answering-body IDs; call ukparl_lookup_reference with topic=answering_bodies.',
+        data: { reason: 'unknown_reference_id' },
+      },
+    });
+    expectFailure(
+      multi,
+      'unknown_reference_id',
+      'answeringBodyIds 99999, 88888 are not answering-body IDs',
+      'topic=answering_bodies',
+    );
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/Reference/AnsweringBodies',
+      '/api/Reference/AnsweringBodies',
+    ]);
+  });
+
+  it('documents OR query semantics and appends an OR notice only for multi-term non-single-phrase searches', async () => {
+    expect(ukparlSearchStatements.description).toMatch(/OR.*double quotes/s);
+    expect(ukparlSearchStatements.input.shape.query.description).toMatch(/OR.*AND.*double-quoted/s);
+    const { requests } = installStatements((url) =>
+      url.pathname.includes('/writtenstatements/statements/') ? item() : page([statement()]),
+    );
+    for (const query of [
+      'renters rights',
+      '"renters rights" housing',
+      'housing "renters rights"',
+      '"renters" "rights"',
+      '"renters rights',
+      "'renters rights'",
+      'renters AND rights',
+    ]) {
+      const result = await run({ query });
+      expect(result.isError).not.toBe(true);
+      expect(requests.at(-1)!.searchParams.get('searchTerm')).toBe(query);
+      expect(result.structuredContent).toMatchObject({
+        notice: expect.stringMatching(/any term \(OR\).*double quotes/i),
+      });
+      expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+    }
+    for (const input of [
+      { query: 'renters' },
+      { query: 'renters-rights' },
+      { query: '"renters rights"' },
+      { query: '  "renters rights"  ' },
+      {},
+      { mode: 'detail', statementId: '1952546' },
+    ]) {
+      const result = await run(input);
+      expect(result.isError).not.toBe(true);
+      if ('query' in input && input.query)
+        expect(requests.at(-1)!.searchParams.get('searchTerm')).toBe(input.query.trim());
+      expect(text(result)).not.toMatch(/any term \(OR\)/i);
+    }
   });
 
   it.each([

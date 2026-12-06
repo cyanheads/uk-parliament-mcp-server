@@ -80,13 +80,27 @@ describe('QuestionsService', () => {
     expect(requests[1]!.searchParams.getAll('answeringBodies')).toEqual(['13', '35']);
     expect(signals.every((signal) => !signal.aborted)).toBe(true);
   });
-  it('rejects unknown answering bodies after the full authoritative read without searching', async () => {
+  it('rejects unknown answering bodies in deduplicated input order after the full authoritative read without searching', async () => {
     const { requests } = installQuestions(() => [{ id: 13, name: 'Synthetic', department: null }]);
     using call = getParliamentHttp().beginCall(createMockContext());
     await expect(
       getQuestions().search(call, { answeringBodyIds: ['99'] }, 0, 10),
-    ).rejects.toMatchObject({ data: { reason: 'unknown_reference_id' } });
-    expect(requests).toHaveLength(1);
+    ).rejects.toMatchObject({
+      message:
+        'answeringBodyIds 99 is not an answering-body ID; call ukparl_lookup_reference with topic=answering_bodies.',
+      data: { reason: 'unknown_reference_id' },
+    });
+    await expect(
+      getQuestions().search(call, { answeringBodyIds: ['13', '99999', '88888', '99999'] }, 0, 10),
+    ).rejects.toMatchObject({
+      message:
+        'answeringBodyIds 99999, 88888 are not answering-body IDs; call ukparl_lookup_reference with topic=answering_bodies.',
+      data: { reason: 'unknown_reference_id' },
+    });
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/Reference/AnsweringBodies',
+      '/api/Reference/AnsweringBodies',
+    ]);
   });
   it('keeps detail identifiers distinct from numeric UINs and requests expanded members', async () => {
     const { requests } = installQuestions(() => item());

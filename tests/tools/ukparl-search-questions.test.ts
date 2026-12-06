@@ -516,12 +516,56 @@ describe('ukparl_search_questions', () => {
     expect(result.isError).not.toBe(true);
     expect(requests[1]!.searchParams.getAll('answeringBodies')).toEqual(['13', '35']);
     expect(result.structuredContent).toMatchObject({ filters: { answeringBodyIds: ['13', '35'] } });
-    const unknown = await run({ answeringBodyIds: ['99'] });
+    const unknown = await run({ answeringBodyIds: ['14', '99999', '88888', '099999'] });
     expect(unknown.structuredContent).toMatchObject({
-      error: { data: { reason: 'unknown_reference_id' } },
+      error: {
+        message:
+          'answeringBodyIds 99999, 88888 are not answering-body IDs; call ukparl_lookup_reference with topic=answering_bodies.',
+        data: { reason: 'unknown_reference_id' },
+      },
     });
+    expect(text(unknown)).toContain('answeringBodyIds 99999, 88888 are not answering-body IDs');
     expect(text(unknown)).toContain('ukparl_lookup_reference');
     expect(text(unknown)).toContain('ID from its results');
+  });
+
+  it('documents OR query semantics and appends an OR notice only for multi-term non-single-phrase searches', async () => {
+    expect(ukparlSearchQuestions.description).toMatch(/OR.*double quotes/s);
+    expect(ukparlSearchQuestions.input.shape.query.description).toMatch(/OR.*AND.*double-quoted/s);
+    const { requests } = installQuestions((url) =>
+      url.pathname.includes('/writtenquestions/questions/') ? item() : page([question()]),
+    );
+    for (const query of [
+      'renters rights',
+      '"renters rights" housing',
+      'housing "renters rights"',
+      '"renters" "rights"',
+      '"renters rights',
+      "'renters rights'",
+      'renters AND rights',
+    ]) {
+      const result = await run({ query });
+      expect(result.isError).not.toBe(true);
+      expect(requests.at(-1)!.searchParams.get('searchTerm')).toBe(query);
+      expect(result.structuredContent).toMatchObject({
+        notice: expect.stringMatching(/any term \(OR\).*double quotes/i),
+      });
+      expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+    }
+    for (const input of [
+      { query: 'renters' },
+      { query: 'renters-rights' },
+      { query: '"renters rights"' },
+      { query: '  "renters rights"  ' },
+      {},
+      { mode: 'detail', questionId: '701' },
+    ]) {
+      const result = await run(input);
+      expect(result.isError).not.toBe(true);
+      if ('query' in input && input.query)
+        expect(requests.at(-1)!.searchParams.get('searchTerm')).toBe(input.query.trim());
+      expect(text(result)).not.toMatch(/any term \(OR\)/i);
+    }
   });
   it('returns entity 404 as a miss with numeric UIN recovery, without inventing a record', async () => {
     const { requests } = installQuestions(() => new Response(null, { status: 404 }));

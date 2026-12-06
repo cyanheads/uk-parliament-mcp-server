@@ -80,7 +80,7 @@ const OutputSchema = z.object({
 export const ukparlSearchStatements = tool('ukparl_search_statements', {
   title: 'Search written statements',
   description:
-    'Search Westminster written ministerial statements by text, exact UIN, minister, House, answering body and date made. Search returns plain-text previews; retrieve mode=detail with a returned statementId for the complete HTML. A UIN such as HLWS419 is reused across sessions: narrow it with madeFrom/madeTo. A UIN is not a statementId. Search covers all sessions. A CorrectedAnswer link carries a written-question questionId for ukparl_search_questions mode=detail. Follow collection cursors unchanged; use contentCursor for lossless oversized statements.',
+    'Search Westminster written ministerial statements by text, exact UIN, minister, House, answering body and date made. Space-separated query terms match any term (OR; boolean AND unsupported); wrap a phrase in double quotes ("...") for an exact match. Search returns plain-text previews; retrieve mode=detail with a returned statementId for the complete HTML. A UIN such as HLWS419 is reused across sessions: narrow it with madeFrom/madeTo. A UIN is not a statementId. Search covers all sessions. A CorrectedAnswer link carries a written-question questionId for ukparl_search_questions mode=detail. Follow collection cursors unchanged; use contentCursor for lossless oversized statements.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     mode: z
@@ -88,7 +88,7 @@ export const ukparlSearchStatements = tool('ukparl_search_statements', {
       .default('search')
       .describe('Search previews or retrieve one complete statement.'),
     query: optionalText(z.string().trim().min(1)).describe(
-      'Statement title or text terms; search only.',
+      'Statement title or text terms; search only. Space-separated terms match any (OR; boolean AND unsupported); a single double-quoted phrase ("...") matches exactly.',
     ),
     uin: optionalText(z.string().trim().min(1)).describe(
       'Exact statement UIN, such as HLWS419 or HCWS416, case-insensitive. Search only; combine with madeFrom/madeTo to narrow reused UINs.',
@@ -363,7 +363,12 @@ export const ukparlSearchStatements = tool('ukparl_search_statements', {
       expandMember: true,
       dateSemantics: 'inclusive calendar dates; no implicit date window',
     });
-    const notice = `${LICENCE_NOTICE} ${mode === 'search' ? 'Statement text is a plain-text preview; retrieve mode=detail with statementId before quoting the complete statement.' : 'Complete source statement HTML; attachment metadata and links only, no files downloaded.'}${capped ? ` Requested limit ${requestedLimit} is capped at ${LIMIT_CAP}.` : ''}`;
+    const orQuery =
+      mode === 'search' &&
+      filters.query !== undefined &&
+      /\s/.test(filters.query) &&
+      !/^"[^"]+"$/.test(filters.query);
+    const notice = `${LICENCE_NOTICE} ${mode === 'search' ? 'Statement text is a plain-text preview; retrieve mode=detail with statementId before quoting the complete statement.' : 'Complete source statement HTML; attachment metadata and links only, no files downloaded.'}${orQuery ? ' Space-separated query terms match any term (OR); wrap a phrase in double quotes ("...") for an exact match.' : ''}${capped ? ` Requested limit ${requestedLimit} is capped at ${LIMIT_CAP}.` : ''}`;
     const enrichment = { applied, notice, ...(capped ? { requestedLimit } : {}) };
     const selection = { mode, statementId, filters, limit, cursor: input.cursor };
     if (mode === 'detail') {
@@ -410,7 +415,12 @@ export const ukparlSearchStatements = tool('ukparl_search_statements', {
       nativePageSize: limit,
     });
     using call = getParliamentHttp().beginCall(ctx);
-    const response = await getStatements().search(call, filters, cursor.offset, limit);
+    const response = await getStatements().search(
+      call,
+      { ...filters, answeringBodyIds: input.answeringBodyIds },
+      cursor.offset,
+      limit,
+    );
     if (
       response.data.results.length > limit ||
       (response.data.results.length === 0 && cursor.offset < response.data.totalResults)

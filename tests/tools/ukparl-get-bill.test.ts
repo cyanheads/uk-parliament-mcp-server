@@ -501,7 +501,9 @@ describe('ukparl_get_bill boundaries and recovery', () => {
     async (changed) => {
       let summaryText = ['First', 'Second'];
       const requests = installBills((url) =>
-        url.pathname === '/api/v1/Bills/11' ? bill() : page([{ ...amendment(), summaryText }], 2),
+        url.pathname === '/api/v1/Bills/11'
+          ? bill()
+          : page([{ ...amendment(), decision: 'Agreed', summaryText }], 2),
       );
       const selection: Selection = {
         billId: '11',
@@ -544,7 +546,7 @@ describe('ukparl_get_bill boundaries and recovery', () => {
     installBills((url) =>
       url.pathname === '/api/v1/Bills/11'
         ? bill()
-        : page([{ ...amendment(), summaryText: summary }]),
+        : page([{ ...amendment(), decision: 'Agreed', summaryText: summary }]),
     );
     const selection: Selection = {
       billId: '11',
@@ -655,7 +657,9 @@ describe('ukparl_get_bill boundaries and recovery', () => {
   );
   it('forwards combined amendment filters before paging and retains both output surfaces', async () => {
     const requests = installBills((url) =>
-      url.pathname === '/api/v1/Bills/11' ? bill() : page([amendment()], 2),
+      url.pathname === '/api/v1/Bills/11'
+        ? bill()
+        : page([{ ...amendment(), decision: 'AgreedOnDivision' }], 2),
     );
     const result = await runToolContract(ukparlGetBill, {
       billId: '11',
@@ -1241,5 +1245,155 @@ describe('ukparl_get_bill oversized source content', () => {
     expect(text(changed)).toContain(
       'Repeat ukparl_get_bill with its original filters and any collection cursor, but no contentCursor',
     );
+  });
+
+  it('converts Lords-ignored Commons-only decision responses into an empty result with an explicit notice on both surfaces', async () => {
+    // Captured live from bills-api.parliament.uk /api/v1/Bills/3764/Stages/19940/Amendments.
+    const lordsStageSample = {
+      items: [
+        {
+          summaryText: [
+            'Clause 11, page 18, line 9, at end insert—',
+            '“(5A) The circumstances in which it is unreasonable for a superior landlord to refuse consent through the landlord include, but are not limited to, the following—',
+          ],
+          amendmentId: 10023093,
+          amendmentType: 'EditBillBody',
+          clause: 11,
+          schedule: null,
+          pageNumber: 18,
+          lineNumber: 9,
+          amendmentPosition: '',
+          marshalledListText: '47',
+          dNum: 'hol323',
+          id: 0,
+          billId: 3764,
+          billStageId: 19940,
+          statusIndicator: null,
+          decision: 'Withdrawn',
+          decisionExplanation:
+            'The amendment was withdrawn after debate and no decision was taken on it.',
+          sponsors: [
+            {
+              isLead: true,
+              sortOrder: 1,
+              memberId: 1934,
+              name: 'Baroness Miller of Chilthorne Domer',
+              party: 'Liberal Democrat',
+              partyColour: 'fc7d0b',
+              house: 'Lords',
+              memberPhoto: 'https://members-api.parliament.uk/api/Members/1934/Thumbnail',
+              memberPage: 'https://members.parliament.uk/member/1934/contact',
+              memberFrom: 'Life peer',
+            },
+          ],
+        },
+        {
+          summaryText: ['[<i>Withdrawn</i>]'],
+          amendmentId: 10023459,
+          amendmentType: 'EditBillBody',
+          clause: 6,
+          schedule: null,
+          pageNumber: 7,
+          lineNumber: 38,
+          amendmentPosition: '',
+          marshalledListText: '',
+          dNum: 'hol325',
+          id: 0,
+          billId: 3764,
+          billStageId: 19940,
+          statusIndicator: null,
+          decision: 'WithdrawnBeforeDebate',
+          decisionExplanation:
+            'The amendment was withdrawn before debate and no decision was taken on it.',
+          sponsors: [],
+        },
+      ],
+      totalResults: 132,
+      itemsPerPage: 2,
+    };
+    installBills((url) =>
+      url.pathname === '/api/v1/Bills/3764'
+        ? bill(3764, "Renters' Rights Bill")
+        : url.searchParams.get('AmendmentNumber') === '47' ||
+            url.searchParams.get('MemberId') === '1934'
+          ? { items: [lordsStageSample.items[0]], totalResults: 1, itemsPerPage: 1 }
+          : lordsStageSample,
+    );
+    for (const extra of [{}, { amendmentNumber: '47' }, { memberId: '1934' }]) {
+      const result = await runToolContract(ukparlGetBill, {
+        billId: '3764',
+        section: 'amendments',
+        billStageId: '19940',
+        decision: 'AgreedOnDivision',
+        limit: 3,
+        ...extra,
+      });
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        found: true,
+        section: 'amendments',
+        billId: '3764',
+        items: [],
+        page: { returned: 0, total: 0, hasMore: false },
+        detailLevel: 'summary',
+        totalCount: 0,
+        applied: { decision: 'AgreedOnDivision', ...extra },
+        source: { api: 'bills', url: expect.stringContaining('Decision=AgreedOnDivision') },
+        notice: expect.stringMatching(
+          /Bills API ignored.*AgreedOnDivision.*NotCalled.*NegativedOnDivision.*AgreedOnDivision.*Commons/s,
+        ),
+      });
+      expect(result.structuredContent).not.toMatchObject({
+        notice: expect.stringContaining('source returned no items'),
+      });
+      expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+    }
+    expect(ukparlGetBill.input.shape.decision.description).toMatch(
+      /NotCalled.*NegativedOnDivision.*AgreedOnDivision/,
+    );
+  });
+
+  it('passes exact decision matches through and distinguishes Withdrawn from WithdrawnBeforeDebate', async () => {
+    installBills((url) => {
+      if (url.pathname === '/api/v1/Bills/3764') return bill(3764, "Renters' Rights Bill");
+      const requested = url.searchParams.get('Decision');
+      if (requested === 'Agreed')
+        return page(
+          [{ ...amendment(10024378), billId: 3764, billStageId: 19940, decision: 'Agreed' }],
+          1,
+        );
+      if (requested === 'Withdrawn')
+        return page(
+          [{ ...amendment(10023093), billId: 3764, billStageId: 19940, decision: 'Withdrawn' }],
+          1,
+        );
+      return page(
+        [
+          {
+            ...amendment(10023459),
+            billId: 3764,
+            billStageId: 19940,
+            decision: 'WithdrawnBeforeDebate',
+          },
+        ],
+        1,
+      );
+    });
+    for (const decision of ['Agreed', 'Withdrawn', 'WithdrawnBeforeDebate'] as const) {
+      const result = await runToolContract(ukparlGetBill, {
+        billId: '3764',
+        section: 'amendments',
+        billStageId: '19940',
+        decision,
+        limit: 3,
+      });
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        items: [{ decision }],
+        page: { returned: 1, total: 1, hasMore: false },
+        applied: { decision },
+      });
+      expect(text(result)).not.toContain('Bills API ignored');
+    }
   });
 });

@@ -103,19 +103,22 @@ export class BillsService {
 
   /** Search summaries without detail fan-out; reject unsupported stage/type IDs first. */
   async search(input: SearchBillsInput, call: ParliamentCall) {
-    for (const [topic, ids] of [
-      ['bill_stages', input.stageIds],
-      ['bill_types', input.billTypeIds],
+    const unknownClauses: string[] = [];
+    for (const [topic, field, label, ids] of [
+      ['bill_stages', 'stageIds', 'bill stage reference ID', input.stageIds],
+      ['bill_types', 'billTypeIds', 'bill type reference ID', input.billTypeIds],
     ] as const) {
       if (!ids?.length) continue;
       const reference = await this.references(topic, call);
       const known = new Set(reference.items.map((item) => item.id));
-      if (ids.some((id) => !known.has(id)))
-        throw invalidParams(
-          'The selected reference set does not contain a supplied Bills filter ID.',
-          { reason: 'unknown_reference_id' },
+      const unknown = [...new Set(ids.filter((id) => !known.has(id)))];
+      if (unknown.length)
+        unknownClauses.push(
+          `${field} ${unknown.join(', ')} ${unknown.length === 1 ? `is not a ${label}` : `are not ${label}s`}; call ukparl_lookup_reference with topic=${topic}.`,
         );
     }
+    if (unknownClauses.length)
+      throw invalidParams(unknownClauses.join(' '), { reason: 'unknown_reference_id' });
     const { cursor: _cursor, limit, ...filters } = input;
     const cursor = readCollectionCursor(input.cursor, {
       source: 'bills',
@@ -332,6 +335,7 @@ export class BillsService {
     let source: Source;
     let total: number;
     let publications: z.infer<typeof Bills.publication>[] | undefined;
+    let decisionIgnored = false;
     if (section === 'publications') {
       const response = await this.http.find(
         call,
@@ -394,6 +398,16 @@ export class BillsService {
         throw contractMismatch(
           `Bills ${section} pagination returned an empty page before its advertised total.`,
         );
+      if (
+        section === 'amendments' &&
+        input.decision !== undefined &&
+        input.decision !== 'All' &&
+        rows.some((row) => !('decision' in row) || row.decision !== input.decision)
+      ) {
+        decisionIgnored = true;
+        rows = [];
+        total = 0;
+      }
       source = response.source;
     }
     const selected = collectionOf(rows, (shown) =>
@@ -408,7 +422,11 @@ export class BillsService {
         ...(publications ? { legislationHandoff: handoff(publications) } : {}),
       }),
     );
-    return { payload: selected.repage(rows), collection: selected };
+    return {
+      payload: selected.repage(rows),
+      collection: selected,
+      ...(decisionIgnored ? { decisionIgnored: true } : {}),
+    };
   }
 }
 let service: BillsService | undefined;

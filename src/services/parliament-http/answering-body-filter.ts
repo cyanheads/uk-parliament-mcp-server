@@ -21,8 +21,10 @@ export async function assertKnownAnsweringBodies(
 ): Promise<void> {
   const reference = await getMembers().answeringBodies(call);
   const known = new Set(reference.data.map((body) => String(body.id)));
-  if (ids.some((id) => !known.has(id)))
-    throw invalidParams('An answering-body ID is absent from the complete official reference.', {
-      reason: 'unknown_reference_id',
-    });
+  const unknown = [...new Set(ids.filter((id) => !known.has(id)))];
+  if (unknown.length)
+    throw invalidParams(
+      `answeringBodyIds ${unknown.join(', ')} ${unknown.length === 1 ? 'is not an answering-body ID' : 'are not answering-body IDs'}; call ukparl_lookup_reference with topic=answering_bodies.`,
+      { reason: 'unknown_reference_id' },
+    );
 }

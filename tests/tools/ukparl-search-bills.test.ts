@@ -469,11 +469,17 @@ describe('ukparl_search_bills', () => {
     },
   );
 
-  it('rejects unknown references with usable recovery on both surfaces', async () => {
-    const requests = installBills(() => page([{ id: 7, name: 'Synthetic stage' }]));
-    const result = await runToolContract(ukparlSearchBills, { stageIds: ['999'] });
-    expect(result.structuredContent).toMatchObject({
+  it('rejects unknown references with rejected IDs, field names and usable recovery on both surfaces', async () => {
+    const requests = installBills((url) =>
+      url.pathname === '/api/v1/Stages'
+        ? page([{ id: 6, name: 'Committee stage' }])
+        : page([{ id: 1, name: 'Government Bill' }]),
+    );
+    const single = await runToolContract(ukparlSearchBills, { stageIds: ['999'] });
+    expect(single.structuredContent).toMatchObject({
       error: {
+        message:
+          'stageIds 999 is not a bill stage reference ID; call ukparl_lookup_reference with topic=bill_stages.',
         data: {
           reason: 'unknown_reference_id',
           recovery: {
@@ -482,9 +488,30 @@ describe('ukparl_search_bills', () => {
         },
       },
     });
-    expect(text(result)).toContain('unknown_reference_id');
-    expect(text(result)).toContain('ukparl_lookup_reference');
+    expect(text(single)).toContain('stageIds 999 is not a bill stage reference ID');
+    expect(text(single)).toContain('unknown_reference_id');
+    expect(text(single)).toContain('ukparl_lookup_reference');
     expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Stages']);
+
+    const both = await runToolContract(ukparlSearchBills, {
+      stageIds: ['6', '0999', '888', '999'],
+      billTypeIds: ['777'],
+    });
+    expect(both.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        message:
+          'stageIds 999, 888 are not bill stage reference IDs; call ukparl_lookup_reference with topic=bill_stages. billTypeIds 777 is not a bill type reference ID; call ukparl_lookup_reference with topic=bill_types.',
+        data: { reason: 'unknown_reference_id' },
+      },
+    });
+    expect(text(both)).toContain('stageIds 999, 888 are not bill stage reference IDs');
+    expect(text(both)).toContain('billTypeIds 777 is not a bill type reference ID');
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/v1/Stages',
+      '/api/v1/Stages',
+      '/api/v1/BillTypes',
+    ]);
   });
 
   it('renders real origin queue saturation with same-tool recovery on both surfaces', async () => {

@@ -2,7 +2,10 @@
  * @fileoverview Written ministerial statement search and detail without search-hit hydration.
  * @module services/statements/statements-service
  */
-import { assertKnownAnsweringBodies } from '../parliament-http/answering-body-filter.js';
+import {
+  assertKnownAnsweringBodies,
+  canonicalAnsweringBodyIds,
+} from '../parliament-http/answering-body-filter.js';
 import {
   getParliamentHttp,
   type ParliamentCall,
@@ -41,7 +44,7 @@ export class StatementsService {
         searchTerm: input.query,
         uIN: input.uin,
         members: input.memberId === undefined ? undefined : [Number(input.memberId)],
-        answeringBodies: input.answeringBodyIds?.map(Number),
+        answeringBodies: canonicalAnsweringBodyIds(input.answeringBodyIds)?.map(Number),
         house:
           input.house === undefined ? undefined : input.house === 'commons' ? 'Commons' : 'Lords',
         madeWhenFrom: input.madeFrom,

@@ -2,7 +2,10 @@
  * @fileoverview Written-question search and detail without search-hit hydration.
  * @module services/questions/questions-service
  */
-import { assertKnownAnsweringBodies } from '../parliament-http/answering-body-filter.js';
+import {
+  assertKnownAnsweringBodies,
+  canonicalAnsweringBodyIds,
+} from '../parliament-http/answering-body-filter.js';
 import {
   getParliamentHttp,
   type ParliamentCall,
@@ -47,7 +50,7 @@ export class QuestionsService {
         askingMemberId: input.memberId === undefined ? undefined : Number(input.memberId),
         answeringMemberId:
           input.answeringMemberId === undefined ? undefined : Number(input.answeringMemberId),
-        answeringBodies: input.answeringBodyIds?.map(Number),
+        answeringBodies: canonicalAnsweringBodyIds(input.answeringBodyIds)?.map(Number),
         house:
           input.house === undefined ? undefined : input.house === 'commons' ? 'Commons' : 'Lords',
         answered: input.answered === undefined ? 'Any' : input.answered ? 'Answered' : 'Unanswered',

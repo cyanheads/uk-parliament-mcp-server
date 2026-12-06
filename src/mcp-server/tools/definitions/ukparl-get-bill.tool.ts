@@ -44,7 +44,7 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
       'Published amendment number, retaining letter suffixes; amendments collection only.',
     ),
     decision: optionalText(AmendmentDecisionSchema).describe(
-      'Official amendment decision filter; amendments collection only.',
+      'Official amendment decision filter; amendments collection only. NotCalled, NegativedOnDivision and AgreedOnDivision apply to Commons stages only.',
     ),
     memberId: optionalText(IdSchema).describe('Sponsoring member ID; amendments collection only.'),
     cursor: optionalText(z.string().min(1)).describe('Collection continuation; collections only.'),
@@ -270,7 +270,13 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
       { ...input, ...(collection ? { limit } : {}) },
       call,
     );
-    const notice = `${LICENCE_NOTICE}${capped ? ` Requested limit ${input.limit} is capped at ${limit}.` : ''}${result.payload.items?.length === 0 ? ` The source returned no items for ukparl_get_bill section=${input.section} with these parent identifiers.` : ''}`;
+    const decisionIgnored = 'decisionIgnored' in result && Boolean(result.decisionIgnored);
+    const emptyNotice = decisionIgnored
+      ? ` The Bills API ignored decision=${input.decision} on this stage; NotCalled, NegativedOnDivision and AgreedOnDivision apply to Commons stages only.`
+      : result.payload.items?.length === 0
+        ? ` The source returned no items for ukparl_get_bill section=${input.section} with these parent identifiers.`
+        : '';
+    const notice = `${LICENCE_NOTICE}${capped ? ` Requested limit ${input.limit} is capped at ${limit}.` : ''}${emptyNotice}`;
     return deliverPayload(result.payload, {
       tool: 'ukparl_get_bill',
       selection: { ...applied, cursor: input.cursor },

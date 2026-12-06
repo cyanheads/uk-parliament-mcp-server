@@ -87,7 +87,7 @@ describe('StatementsService', () => {
     });
     expect(requests.map((url) => url.pathname)).toEqual(['/api/Reference/AnsweringBodies']);
   });
-  it('rejects an answering-body ID absent from the reference without a statements request', async () => {
+  it('rejects answering-body IDs absent from the reference in deduplicated input order without a statements request', async () => {
     const { requests } = installStatements((url) =>
       url.hostname.startsWith('members-') ? answeringBodies(35) : page([]),
     );
@@ -96,9 +96,22 @@ describe('StatementsService', () => {
       getStatements().search(call, { answeringBodyIds: ['13', '36'] }, 0, 10),
     ).rejects.toMatchObject({
       code: JsonRpcErrorCode.InvalidParams,
+      message:
+        'answeringBodyIds 36 is not an answering-body ID; call ukparl_lookup_reference with topic=answering_bodies.',
       data: { reason: 'unknown_reference_id' },
     });
-    expect(requests.map((url) => url.pathname)).toEqual(['/api/Reference/AnsweringBodies']);
+    await expect(
+      getStatements().search(call, { answeringBodyIds: ['13', '999', '888', '999'] }, 0, 10),
+    ).rejects.toMatchObject({
+      code: JsonRpcErrorCode.InvalidParams,
+      message:
+        'answeringBodyIds 999, 888 are not answering-body IDs; call ukparl_lookup_reference with topic=answering_bodies.',
+      data: { reason: 'unknown_reference_id' },
+    });
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/Reference/AnsweringBodies',
+      '/api/Reference/AnsweringBodies',
+    ]);
   });
   it('retrieves detail with expanded members across all sessions', async () => {
     const { requests } = installStatements(() => item());

@@ -98,8 +98,38 @@ describe('BillsService authoritative queries', () => {
     using call = getParliamentHttp().beginCall(createMockContext());
     await expect(
       getBillsService().search({ stageIds: ['99'], limit: 10 }, call),
-    ).rejects.toMatchObject({ data: { reason: 'unknown_reference_id' } });
+    ).rejects.toMatchObject({
+      code: JsonRpcErrorCode.InvalidParams,
+      message:
+        'stageIds 99 is not a bill stage reference ID; call ukparl_lookup_reference with topic=bill_stages.',
+      data: { reason: 'unknown_reference_id' },
+    });
     expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Stages', '/api/v1/Stages']);
+  });
+
+  it('names deduplicated rejected IDs in input order across stageIds and billTypeIds in one error before searching', async () => {
+    const requests = installBills((url) => {
+      if (url.pathname === '/api/v1/Stages') return page([{ id: 6, name: 'Committee stage' }]);
+      if (url.pathname === '/api/v1/BillTypes') return page([{ id: 1, name: 'Government Bill' }]);
+      throw new Error(`Unexpected route ${url}`);
+    });
+    using call = getParliamentHttp().beginCall(createMockContext());
+    await expect(
+      getBillsService().search(
+        {
+          stageIds: ['6', '999', '888', '999'],
+          billTypeIds: ['777', '1', '666', '777'],
+          limit: 10,
+        },
+        call,
+      ),
+    ).rejects.toMatchObject({
+      code: JsonRpcErrorCode.InvalidParams,
+      message:
+        'stageIds 999, 888 are not bill stage reference IDs; call ukparl_lookup_reference with topic=bill_stages. billTypeIds 777, 666 are not bill type reference IDs; call ukparl_lookup_reference with topic=bill_types.',
+      data: { reason: 'unknown_reference_id' },
+    });
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Stages', '/api/v1/BillTypes']);
   });
 
   it.each([
@@ -302,5 +332,98 @@ describe('BillsService selected complete records', () => {
       amendmentLines: amendmentDetail().amendmentLines,
       explanatoryText: amendmentDetail().explanatoryText,
     });
+  });
+
+  it('flags ignored Commons-only decision filters when Lords stage amendments return mismatched decisions', async () => {
+    // Captured live from bills-api.parliament.uk /api/v1/Bills/3764/Stages/19940/Amendments (Lords Report).
+    const lordsStageSample = {
+      items: [
+        {
+          summaryText: ['Clause 11, page 18, line 9, at end insert—'],
+          amendmentId: 10023093,
+          amendmentType: 'EditBillBody',
+          clause: 11,
+          schedule: null,
+          pageNumber: 18,
+          lineNumber: 9,
+          amendmentPosition: '',
+          marshalledListText: '47',
+          dNum: 'hol323',
+          id: 0,
+          billId: 3764,
+          billStageId: 19940,
+          statusIndicator: null,
+          decision: 'Withdrawn',
+          decisionExplanation:
+            'The amendment was withdrawn after debate and no decision was taken on it.',
+          sponsors: [
+            {
+              isLead: true,
+              sortOrder: 1,
+              memberId: 1934,
+              name: 'Baroness Miller of Chilthorne Domer',
+              party: 'Liberal Democrat',
+              partyColour: 'fc7d0b',
+              house: 'Lords',
+              memberPhoto: 'https://members-api.parliament.uk/api/Members/1934/Thumbnail',
+              memberPage: 'https://members.parliament.uk/member/1934/contact',
+              memberFrom: 'Life peer',
+            },
+          ],
+        },
+        {
+          summaryText: ['Clause 41, page 58, line 4, leave out “on the balance of probabilities”'],
+          amendmentId: 10024378,
+          amendmentType: 'EditBillBody',
+          clause: 41,
+          schedule: null,
+          pageNumber: 58,
+          lineNumber: 4,
+          amendmentPosition: '',
+          marshalledListText: '87',
+          dNum: 'hol356',
+          id: 0,
+          billId: 3764,
+          billStageId: 19940,
+          statusIndicator: null,
+          decision: 'Agreed',
+          decisionExplanation: 'This amendment was agreed to.',
+          sponsors: [],
+        },
+      ],
+      totalResults: 132,
+      itemsPerPage: 2,
+    };
+    installBills((url) =>
+      url.pathname === '/api/v1/Bills/3764' ? bill(3764, "Renters' Rights Bill") : lordsStageSample,
+    );
+    using call = getParliamentHttp().beginCall(createMockContext());
+    for (const decision of ['NotCalled', 'NegativedOnDivision', 'AgreedOnDivision'] as const) {
+      const ignored = await getBillsService().get(
+        { billId: '3764', section: 'amendments', billStageId: '19940', decision, limit: 3 },
+        call,
+      );
+      expect(ignored).toMatchObject({ decisionIgnored: true });
+      expect(ignored.payload).toMatchObject({
+        found: true,
+        section: 'amendments',
+        billId: '3764',
+        items: [],
+        page: { returned: 0, total: 0, hasMore: false },
+        detailLevel: 'summary',
+        source: {
+          api: 'bills',
+          url: `https://bills-api.parliament.uk/api/v1/Bills/3764/Stages/19940/Amendments?Skip=0&Take=3&Decision=${decision}`,
+        },
+      });
+      expect(ignored.payload.page).not.toHaveProperty('nextCursor');
+    }
+    const all = await getBillsService().get(
+      { billId: '3764', section: 'amendments', billStageId: '19940', decision: 'All', limit: 3 },
+      call,
+    );
+    expect(all).not.toMatchObject({ decisionIgnored: true });
+    expect(all.payload.items).toHaveLength(2);
+    expect(all.payload.page).toMatchObject({ returned: 2, total: 132, hasMore: true });
   });
 });
