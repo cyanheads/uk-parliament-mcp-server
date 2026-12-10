@@ -1183,7 +1183,7 @@ const PublicationNodeSchema = z
       .string()
       .nullish()
       .describe(
-        'sourcePath of committee. mode=publications items omit it with the committee entity; mode=publication returns it.',
+        'sourcePath of committee. A committee-scoped publications list omits it with the repeated committee entity.',
       ),
   })
   .describe('Complete Publication entity.');

@@ -232,12 +232,12 @@ export class CommitteesService {
   }
 
   /**
-   * Publication metadata includes all types; a null file URL stays null. Items omit the committee,
-   * which every row of one committee's list repeats; mode=publication keeps it.
+   * Publication metadata includes all types; a null file URL stays null. A committee-scoped list
+   * omits the repeated committee. Unscoped lists retain each row's committee relationship.
    */
   async publications(
     call: ParliamentCall,
-    committeeId: string,
+    committeeId: string | undefined,
     businessId: string | undefined,
     query: string | undefined,
     skip: number,
@@ -250,7 +250,7 @@ export class CommitteesService {
       '/api/Publications',
       collectionSchema(PublicationRawSchema),
       {
-        CommitteeId: Number(committeeId),
+        CommitteeId: committeeId === undefined ? undefined : Number(committeeId),
         CommitteeBusinessId: businessId === undefined ? undefined : Number(businessId),
         SearchTerm: query,
         SortOrder: filters.sortOrder,
@@ -281,7 +281,9 @@ export class CommitteesService {
         itemsState: response.data.items === null ? ('null' as const) : ('present' as const),
         items:
           response.data.items?.map((item) =>
-            normalizePublication({ ...item, committee: undefined }),
+            normalizePublication(
+              committeeId === undefined ? item : { ...item, committee: undefined },
+            ),
           ) ?? [],
       },
     };

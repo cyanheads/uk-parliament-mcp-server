@@ -105,6 +105,94 @@ afterEach(() => {
 });
 
 describe('ukparl_get_committee', () => {
+  it.each([
+    { mode: 'inquiries', openedFrom: '2025-02-30' },
+    { mode: 'inquiries', openedTo: '2025-02-30' },
+    { mode: 'publications', committeeId: '11', publishedFrom: '2025-02-30' },
+    { mode: 'publications', committeeId: '11', publishedTo: '2025-02-30' },
+  ] as const)('reports impossible calendar dates with declared recovery: %j', async (input) => {
+    const requests = installCommittees(() => page([]));
+    const result = await runToolContract(ukparlGetCommittee, input);
+    expect(result.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: {
+          reason: 'invalid_date_range',
+          recovery: { hint: expect.stringContaining('real YYYY-MM-DD') },
+        },
+      },
+    });
+    expect(text(result)).toContain('invalid_date_range');
+    expect(text(result)).toContain('real YYYY-MM-DD');
+    expect(requests).toEqual([]);
+  });
+
+  it('lists publications across committees with recursive, null and omitted committee relationships', async () => {
+    const first = publication();
+    const second = { ...publication(), id: 52, committee: null };
+    const third = { ...without(publication(), 'committee'), id: 53 };
+    const rows = [first, second, third];
+    const requests = installCommittees((url) => {
+      const skip = Number(url.searchParams.get('Skip'));
+      const take = Number(url.searchParams.get('Take'));
+      return page(rows.slice(skip, skip + take), rows.length);
+    });
+    const input = { mode: 'publications', businessId: '31', limit: 2 } as const;
+    const result = await runToolContract(ukparlGetCommittee, input);
+    expect(result.isError).not.toBe(true);
+    const value = ukparlGetCommittee.output.parse(result.structuredContent);
+    assertRendered(value, text(result));
+    expect(value.items?.map(reconstruct)).toStrictEqual([first, second]);
+    expect(value.page).toMatchObject({ returned: 2, total: 3, hasMore: true });
+    expect(value.sourcePage).toMatchObject({ itemsPerPage: 2, itemsState: 'present' });
+    expect(requests[0]?.pathname).toBe('/api/Publications');
+    expect([...requests[0]!.searchParams]).toEqual([
+      ['CommitteeBusinessId', '31'],
+      ['ShowOnWebsiteOnly', 'true'],
+      ['Skip', '0'],
+      ['Take', '2'],
+    ]);
+    const cursor = value.page!.nextCursor;
+    const wrongScope = await runToolContract(ukparlGetCommittee, {
+      ...input,
+      committeeId: '11',
+      cursor,
+    });
+    expect(wrongScope.structuredContent).toMatchObject({
+      error: { data: { reason: 'invalid_cursor' } },
+    });
+    expect(text(wrongScope)).toContain('invalid_cursor');
+    expect(requests).toHaveLength(1);
+    const next = await runToolContract(ukparlGetCommittee, { ...input, cursor });
+    const continued = ukparlGetCommittee.output.parse(next.structuredContent);
+    assertRendered(continued, text(next));
+    expect(continued.items?.map(reconstruct)).toStrictEqual([third]);
+    expect(continued.page).toEqual({ returned: 1, total: 3, hasMore: false });
+    expect(requests[1]?.searchParams.get('Skip')).toBe('2');
+    expect(requests[1]?.searchParams.has('CommitteeId')).toBe(false);
+  });
+
+  it('searches unscoped publications with repeated types and preserves an empty source page', async () => {
+    const requests = installCommittees(() => page(null));
+    const result = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      query: 'artificial intelligence',
+      publicationTypeIds: ['1', '12'],
+    });
+    expect(result.isError).not.toBe(true);
+    const value = ukparlGetCommittee.output.parse(result.structuredContent);
+    assertRendered(value, text(result));
+    expect(value).toMatchObject({
+      items: [],
+      page: { returned: 0, total: 0, hasMore: false },
+      sourcePage: { itemsState: 'null' },
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.searchParams.get('SearchTerm')).toBe('artificial intelligence');
+    expect(requests[0]?.searchParams.getAll('PublicationTypeIds')).toEqual(['1', '12']);
+    expect(requests[0]?.searchParams.has('CommitteeId')).toBe(false);
+  });
+
   it('characterizes accepted neighboring selectors before diagnostic changes', async () => {
     const requests = installCommittees((url) =>
       url.pathname.endsWith('/31') ? { id: 31 } : page([]),
@@ -133,7 +221,6 @@ describe('ukparl_get_committee', () => {
     [{ mode: 'detail' }, 'mode=detail requires committeeId'],
     [{ mode: 'members' }, 'mode=members requires committeeId'],
     [{ mode: 'inquiry', committeeId: '11' }, 'mode=inquiry requires businessId'],
-    [{ mode: 'publications', businessId: '31' }, 'mode=publications requires committeeId'],
     [{ mode: 'publication', businessId: '31' }, 'mode=publication requires publicationId'],
     [{ mode: 'evidence', evidenceType: 'written' }, 'mode=evidence requires businessId'],
     [
@@ -1301,6 +1388,7 @@ describe('ukparl_get_committee', () => {
     ['search', {}],
     ['members', { committeeId: '11' }],
     ['inquiries', {}],
+    ['publications', {}],
     ['publications', { committeeId: '11' }],
     ['evidence', { businessId: '31', evidenceType: 'oral' }],
   ] as const)(
@@ -1364,29 +1452,33 @@ describe('ukparl_get_committee', () => {
     expect(requests).toHaveLength(1);
   });
 
-  it('distinguishes a past-end collection from a missing collection endpoint', async () => {
-    let missing = false;
-    const requests = installCommittees((url) =>
-      missing
-        ? new Response(null, { status: 404 })
-        : page(
-            Number(url.searchParams.get('Skip')) === 0 ? [{ id: 11 }] : [],
-            Number(url.searchParams.get('Skip')) === 0 ? 2 : 1,
-          ),
-    );
-    const first = await runToolContract(ukparlGetCommittee, { limit: 1 });
-    const cursor = ukparlGetCommittee.output.parse(first.structuredContent).page!.nextCursor!;
-    const past = await runToolContract(ukparlGetCommittee, { limit: 1, cursor });
-    expect(past.isError).not.toBe(true);
-    expect(past.structuredContent).toMatchObject({
-      items: [],
-      page: { total: 1, returned: 0, hasMore: false },
-    });
-    expect(text(past)).toContain('No website-visible records matched');
-    missing = true;
-    expect((await runToolContract(ukparlGetCommittee, {})).isError).toBe(true);
-    expect(requests).toHaveLength(3);
-  });
+  it.each(['search', 'publications'] as const)(
+    'distinguishes a past-end %s collection from a missing endpoint',
+    async (mode) => {
+      let missing = false;
+      const requests = installCommittees((url) =>
+        missing
+          ? new Response(null, { status: 404 })
+          : page(
+              Number(url.searchParams.get('Skip')) === 0 ? [{ id: 11 }] : [],
+              Number(url.searchParams.get('Skip')) === 0 ? 2 : 1,
+            ),
+      );
+      const first = await runToolContract(ukparlGetCommittee, { mode, limit: 1 });
+      const cursor = ukparlGetCommittee.output.parse(first.structuredContent).page!.nextCursor!;
+      const past = await runToolContract(ukparlGetCommittee, { mode, limit: 1, cursor });
+      expect(past.isError).not.toBe(true);
+      expect(past.structuredContent).toMatchObject({
+        items: [],
+        page: { total: 1, returned: 0, hasMore: false },
+      });
+      expect(text(past)).toContain('No website-visible records matched');
+      assertRendered(ukparlGetCommittee.output.parse(past.structuredContent), text(past));
+      missing = true;
+      expect((await runToolContract(ukparlGetCommittee, { mode })).isError).toBe(true);
+      expect(requests).toHaveLength(3);
+    },
+  );
 
   it('rejects strict, rebound and oversized-offset collection cursors before I/O and resumes one under a new limit', async () => {
     const requests = installCommittees(() => page([{ id: 11 }], 2));

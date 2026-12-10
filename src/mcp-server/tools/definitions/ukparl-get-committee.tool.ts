@@ -27,7 +27,7 @@ import {
 } from '@/services/parliament-http/parliament-delivery.js';
 import { getParliamentHttp } from '@/services/parliament-http/parliament-http-service.js';
 import {
-  DateSchema,
+  DateShapeSchema,
   IdSchema,
   LICENCE_NOTICE,
   LimitSchema,
@@ -67,8 +67,8 @@ const SelectionShape = {
     .describe(
       'Inquiries only: true selects businesses currently accepting evidence; false is the same as omitting it and is not echoed.',
     ),
-  openedFrom: optionalText(DateSchema).describe('Inquiries opened on/after this ISO date.'),
-  openedTo: optionalText(DateSchema).describe('Inquiries opened on/before this ISO date.'),
+  openedFrom: optionalText(DateShapeSchema).describe('Inquiries opened on/after this ISO date.'),
+  openedTo: optionalText(DateShapeSchema).describe('Inquiries opened on/before this ISO date.'),
   sortOrder: optionalText(
     z.union([CommitteeBusinessSortSchema, CommitteePublicationSortSchema]),
   ).describe(
@@ -82,8 +82,12 @@ const SelectionShape = {
     .describe(
       'Publications only: positive publication type IDs from ukparl_lookup_reference topic=publication_types, serialized as repeated parameters.',
     ),
-  publishedFrom: optionalText(DateSchema).describe('Publications starting on/after this ISO date.'),
-  publishedTo: optionalText(DateSchema).describe('Publications starting on/before this ISO date.'),
+  publishedFrom: optionalText(DateShapeSchema).describe(
+    'Publications starting on/after this ISO date.',
+  ),
+  publishedTo: optionalText(DateShapeSchema).describe(
+    'Publications starting on/before this ISO date.',
+  ),
 };
 const FiltersSchema = z.object({
   ...SelectionShape,
@@ -162,7 +166,7 @@ const OutputSchema = z.object({
 export const ukparlGetCommittee = tool('ukparl_get_committee', {
   title: 'Get committees and evidence',
   description:
-    'Find Westminster committees with mode=search, then use committeeId for detail, members, inquiries or publications. Inquiries returns every committee business type, labelled by isInquiry; use businessId with mode=inquiry for complete business detail or to filter publications. Use publicationId with mode=publication for complete report/publication metadata and source links. Use mode=evidence with businessId and evidenceType=written|oral to list evidence; mode=evidence_detail requires evidenceId and evidenceType in the same namespace, and mode=evidence_document takes the same pair and adds the published Html rendition as documentHtml. Memberships retain all role periods; personId is distinct from Members API memberId. Publication files and other renditions are not downloaded, and no text is extracted. Follow cursors with unchanged filters; contentCursor retrieves oversized records losslessly. Typed entities retain sourcePath relationships to reconstruct nested source metadata.',
+    'Find Westminster committees with mode=search, then use committeeId for detail or members. Inquiries and publications accept optional committeeId to scope results. Inquiries returns every committee business type, labelled by isInquiry; use businessId with mode=inquiry for complete business detail or to filter publications. Use publicationId with mode=publication for complete report/publication metadata and source links. Use mode=evidence with businessId and evidenceType=written|oral to list evidence; mode=evidence_detail requires evidenceId and evidenceType in the same namespace, and mode=evidence_document takes the same pair and adds the published Html rendition as documentHtml. Memberships retain all role periods; personId is distinct from Members API memberId. Publication files and other renditions are not downloaded, and no text is extracted. Follow cursors with unchanged filters; contentCursor retrieves oversized records losslessly. Typed entities retain sourcePath relationships to reconstruct nested source metadata.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     ...SelectionShape,
@@ -176,10 +180,10 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       'Commons, Lords or Joint, case-insensitive; exact House of Commons/Lords aliases also accepted. Search only.',
     ),
     committeeId: optionalText(IdSchema).describe(
-      'Committee ID required for detail, members and publications; optional for inquiries to discover businesses across committees.',
+      'Committee ID required for detail and members; optional for inquiries and publications to search across committees.',
     ),
     businessId: optionalText(IdSchema).describe(
-      'Business ID required for inquiry and evidence; optional additional publication filter.',
+      'Business ID required for inquiry and evidence; optional publication filter with or without committeeId.',
     ),
     publicationId: optionalText(IdSchema).describe(
       'Publication ID required for publication detail.',
@@ -235,8 +239,9 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       reason: 'invalid_date_range',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'An opened or published date range ends before it starts.',
-      recovery: 'Repeat ukparl_get_committee with the starting date on or before the ending date.',
+      when: 'An opened or published date is invalid or a range ends before it starts.',
+      recovery:
+        'Supply real YYYY-MM-DD dates with the starting date on or before the ending date, or omit a date bound.',
     },
     {
       reason: 'http_invalid_params',
@@ -328,7 +333,7 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       thrownBy: 'service',
       when: 'The 45-second call deadline elapsed before the official API answered.',
       recovery:
-        'Repeat ukparl_get_committee once after a short wait; if it times out again, lower limit, add committeeId to inquiries, or shorten the opened or published date window.',
+        'Repeat ukparl_get_committee once after a short wait; if it times out again, lower limit, add committeeId to inquiries or publications, or shorten the opened or published date window.',
     },
     {
       reason: 'http_server_error',
@@ -336,7 +341,7 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       thrownBy: 'service',
       when: 'The official API returned an HTTP 5xx server error.',
       recovery:
-        'Repeat ukparl_get_committee with a lower limit, a committeeId for inquiries, or a shorter opened or published date window; retry later if it still fails.',
+        'Repeat ukparl_get_committee with a lower limit, a committeeId for inquiries or publications, or a shorter opened or published date window; retry later if it still fails.',
     },
     {
       reason: 'http_route_missing',
@@ -464,7 +469,12 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
             : 'mode=search';
     const missingIdMessage = `mode=${mode} requires ${requiredField}; supply ${requiredField} from ${discovery}.`;
     const conflicts: string[] = [];
-    if (mode !== 'search' && mode !== 'inquiries' && requiredId === undefined)
+    if (
+      mode !== 'search' &&
+      mode !== 'inquiries' &&
+      mode !== 'publications' &&
+      requiredId === undefined
+    )
       conflicts.push(missingIdMessage);
     if ((mode === 'evidence' || evidenceRecord) && input.evidenceType === undefined)
       conflicts.push(
@@ -622,8 +632,6 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
     using call = getParliamentHttp().beginCall(ctx);
     const service = getCommittees();
     const committeeId = input.committeeId;
-    if (mode !== 'search' && mode !== 'evidence' && mode !== 'inquiries' && !committeeId)
-      throw ctx.fail('invalid_mode_arguments', missingIdMessage);
     const response =
       mode === 'search'
         ? await service.search(
@@ -664,7 +672,7 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
                       ? undefined
                       : CommitteeBusinessSortSchema.parse(input.sortOrder),
                 })
-              : committeeId
+              : mode === 'publications'
                 ? await service.publications(
                     call,
                     committeeId,
