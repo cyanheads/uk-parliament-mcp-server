@@ -480,6 +480,29 @@ describe('ConstituenciesService member join keys and area browse', () => {
     ).toBe(true);
   });
 
+  it('publishes England only after every region is listed and isolates the completed directory', async () => {
+    const route = '/api/Location/Browse/Country/England';
+    const partial = browseCapture(route);
+    const missing = partial.value.childContexts.pop()!;
+    const requests = installConstituencies({ [route]: { status: 200, body: partial } });
+    using firstCall = beginCall();
+    await expect(getConstituencies().browse(firstCall, 'England')).rejects.toMatchObject(mismatch);
+    expect(requests).toHaveLength(1);
+
+    partial.value.childContexts.push(missing);
+    using secondCall = beginCall();
+    const complete = await getConstituencies().browse(secondCall, 'England');
+    expect(complete.records).toHaveLength(543);
+    const source = { ...complete.source };
+    complete.source.url = 'https://example.org';
+    complete.records[0]!.name = 'Changed';
+    using thirdCall = beginCall();
+    const cached = await getConstituencies().browse(thirdCall, 'England');
+    expect(cached.source).toEqual(source);
+    expect(cached.records[0]!.name).toBe('Aldershot');
+    expect(requests).toHaveLength(11);
+  });
+
   it('returns an empty list when childContexts is empty and fails malformed Browse payloads as contract mismatch', async () => {
     const emptyScotland = browseCapture('/api/Location/Browse/Country/Scotland');
     emptyScotland.value.childContexts = [];

@@ -3,10 +3,12 @@
  * @module services/members/members-service
  */
 import { z } from '@cyanheads/mcp-ts-core';
+import { CompleteDirectoryCache } from '@/services/parliament-http/complete-directory-cache.js';
 import {
   getParliamentHttp,
   type ParliamentCall,
   type ParliamentHttpService,
+  type ParliamentResponse,
 } from '@/services/parliament-http/parliament-http-service.js';
 import { type House, numericHouse } from '@/services/parliament-http/parliament-models.js';
 import {
@@ -36,6 +38,10 @@ export interface MemberSearch {
 /** Source-only adapters: no personal-data cache and no automatic cross-section hydration. */
 export class MembersService {
   private readonly http: ParliamentHttpService;
+  private readonly answeringBodyDirectory = new CompleteDirectoryCache<
+    'answering_bodies',
+    ParliamentResponse<z.infer<typeof AnsweringBodySchema>[]>
+  >();
   constructor(http: ParliamentHttpService) {
     this.http = http;
   }
@@ -166,13 +172,19 @@ export class MembersService {
   departments(call: ParliamentCall) {
     return this.http.get(call, 'members', '/api/Reference/Departments', z.array(DepartmentSchema));
   }
-  /** Fully read answering-body directory, including nullable department associations. */
-  answeringBodies(call: ParliamentCall) {
-    return this.http.get(
-      call,
-      'members',
-      '/api/Reference/AnsweringBodies',
-      z.array(AnsweringBodySchema),
+  /** Read the complete answering-body directory, refreshing once if a cached row ID is missing. */
+  answeringBodies(call: ParliamentCall, requiredIds: readonly string[] = []) {
+    return this.answeringBodyDirectory.read(
+      'answering_bodies',
+      call.signal,
+      () =>
+        this.http.get(
+          call,
+          'members',
+          '/api/Reference/AnsweringBodies',
+          z.array(AnsweringBodySchema),
+        ),
+      ({ data }) => requiredIds.every((id) => data.some((body) => String(body.id) === id)),
     );
   }
 }

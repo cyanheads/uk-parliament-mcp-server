@@ -3,6 +3,7 @@
  * representations and election results, each decided by the seat's own detail read.
  * @module services/constituencies/constituencies-service
  */
+import { CompleteDirectoryCache } from '@/services/parliament-http/complete-directory-cache.js';
 import {
   contractMismatch,
   getParliamentHttp,
@@ -19,6 +20,7 @@ import {
   ElectionResultItemRawSchema,
   ElectionResultListRawSchema,
   type ElectionResultRecord,
+  ENGLISH_REGIONS,
   NON_ENGLISH_NATIONS,
   RepresentationListRawSchema,
   type RepresentationRecord,
@@ -82,6 +84,10 @@ function assertSeat(seat: number | null | undefined, constituencyId: number): vo
  */
 export class ConstituenciesService {
   private readonly http: ParliamentHttpService;
+  private readonly directories = new CompleteDirectoryCache<
+    ConstituencyArea,
+    ConstituencyBrowseResult
+  >();
   constructor(http: ParliamentHttpService) {
     this.http = http;
   }
@@ -120,7 +126,14 @@ export class ConstituenciesService {
    * England expands `/Country/England` across its nine `/Region/{name}` routes and sorts
    * deterministically by `name` (tie-break `constituencyId`).
    */
-  async browse(call: ParliamentCall, area: ConstituencyArea): Promise<ConstituencyBrowseResult> {
+  browse(call: ParliamentCall, area: ConstituencyArea): Promise<ConstituencyBrowseResult> {
+    return this.directories.read(area, call.signal, () => this.readBrowse(call, area));
+  }
+
+  private async readBrowse(
+    call: ParliamentCall,
+    area: ConstituencyArea,
+  ): Promise<ConstituencyBrowseResult> {
     const readChildren = async (
       kind: 'Country' | 'Region',
       name: string,
@@ -166,6 +179,12 @@ export class ConstituenciesService {
         throw contractMismatch('Members API returned an English region with no name.');
       return region.name;
     });
+    const availableRegions = new Set(regionNames);
+    if (
+      regionNames.length !== ENGLISH_REGIONS.length ||
+      ENGLISH_REGIONS.some((region) => !availableRegions.has(region))
+    )
+      throw contractMismatch('Members API did not return all nine English regions.');
     const perRegion = await Promise.all(
       regionNames.map(async (regionName) => {
         const { children } = await readChildren('Region', regionName, 'Constituency');
@@ -178,6 +197,10 @@ export class ConstituenciesService {
         ? byName
         : a.constituencyId.localeCompare(b.constituencyId, 'en', { numeric: true });
     });
+    if (new Set(records.map((record) => record.constituencyId)).size !== records.length)
+      throw contractMismatch(
+        'Members API returned duplicate constituencies across English regions.',
+      );
     return { records, source };
   }
 

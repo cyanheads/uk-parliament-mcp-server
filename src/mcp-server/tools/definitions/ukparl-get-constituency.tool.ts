@@ -54,6 +54,7 @@ const MODE_FIELDS: Record<Mode, readonly Field[]> = {
   election_result: ['constituencyId', 'electionId'],
 };
 const DEFAULT_LIMIT = 10;
+const AREA_LIMIT = 650;
 const ABOLISHED_SEAT_ID =
   "an abolished seat's constituencyId in ukparl_get_member section=roles category=representations or electionsContested";
 /** Field meanings and coverage caveats for each mode's records. */
@@ -81,13 +82,7 @@ const MISSING_SEAT_GUIDANCE = `No constituency has this constituencyId. Find a c
 const AppliedSchema = z.object({
   mode: ModeSchema.describe('Selected operation.'),
   source: z.literal('members').describe('Official API namespace.'),
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(CONSTITUENCY_SEARCH_TAKE_MAX)
-    .optional()
-    .describe('Effective page size.'),
+  limit: z.number().int().min(1).max(AREA_LIMIT).optional().describe('Effective page size.'),
 });
 const PayloadShape = {
   mode: ModeSchema.optional().describe('Selected operation.'),
@@ -149,7 +144,9 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
     ),
     limit: LimitSchema.removeDefault()
       .optional()
-      .describe('Rows per page: default 10, cap 20; a larger limit returns 20 and says so.'),
+      .describe(
+        `Rows per page: default ${DEFAULT_LIMIT}, cap ${AREA_LIMIT} with area and ${CONSTITUENCY_SEARCH_TAKE_MAX} otherwise. Larger limits are capped with a notice.`,
+      ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Continuation for an oversized record.',
     ),
@@ -159,14 +156,11 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
     applied: AppliedSchema.optional().describe('Effective operation and page size.'),
     notice: z.string().optional().describe('Licence, field-meaning and limit notices.'),
     truncated: z.boolean().optional().describe('More rows remain.'),
-    shown: z
-      .number()
-      .int()
-      .min(0)
-      .max(CONSTITUENCY_SEARCH_TAKE_MAX)
+    shown: z.number().int().min(0).max(AREA_LIMIT).optional().describe('Rows on this page.'),
+    cap: z
+      .literal([CONSTITUENCY_SEARCH_TAKE_MAX, AREA_LIMIT])
       .optional()
-      .describe('Rows on this page.'),
-    cap: z.literal(CONSTITUENCY_SEARCH_TAKE_MAX).optional().describe('Page-size ceiling.'),
+      .describe('Page-size ceiling.'),
   },
   enrichmentTrailer: {
     applied: { render: enrichmentField('applied') },
@@ -331,8 +325,8 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
   async handler(input, ctx) {
     const { mode } = input;
     const paged = mode === 'search' || mode === 'representations' || mode === 'election_results';
-    // Annotated so the literal survives into the enrichment object, whose cap is z.literal(20).
-    const cap: typeof CONSTITUENCY_SEARCH_TAKE_MAX = CONSTITUENCY_SEARCH_TAKE_MAX;
+    const cap: typeof AREA_LIMIT | typeof CONSTITUENCY_SEARCH_TAKE_MAX =
+      mode === 'search' && input.area !== undefined ? AREA_LIMIT : CONSTITUENCY_SEARCH_TAKE_MAX;
     const requestedLimit = input.limit ?? DEFAULT_LIMIT;
     const limit = Math.min(cap, requestedLimit);
     const capped = paged && requestedLimit > cap;

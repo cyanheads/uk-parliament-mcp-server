@@ -19,7 +19,7 @@ export async function assertKnownAnsweringBodies(
   call: ParliamentCall,
   ids: readonly string[],
 ): Promise<void> {
-  const reference = await getMembers().answeringBodies(call);
+  const reference = await getMembers().answeringBodies(call, ids);
   const known = new Set(reference.data.map((body) => String(body.id)));
   const unknown = [...new Set(ids.filter((id) => !known.has(id)))];
   if (unknown.length)

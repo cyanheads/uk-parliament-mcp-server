@@ -118,6 +118,22 @@ describe('MembersService network adapters', () => {
       { id: 10, department: { id: 3, name: 'Synthetic department' } },
     ]);
   });
+  it('reuses answering bodies with isolated departments and original request provenance', async () => {
+    const requests = installMembers(() => [
+      { id: 9, department: { id: 10, name: 'Original department' } },
+    ]);
+    using firstCall = getParliamentHttp().beginCall(createMockContext());
+    const first = await getMembers().answeringBodies(firstCall);
+    const provenance = { ...first.source };
+    first.data[0]!.department!.name = 'Mutated department';
+    first.source.url = 'https://example.org';
+    using secondCall = getParliamentHttp().beginCall(createMockContext());
+    expect(await getMembers().answeringBodies(secondCall)).toEqual({
+      data: [{ id: 9, department: { id: 10, name: 'Original department' } }],
+      source: provenance,
+    });
+    expect(requests).toHaveLength(1);
+  });
   it('treats profile 404 as absence but rejects a malformed successful profile', async () => {
     installMembers((url) =>
       url.pathname.endsWith('/77') ? new Response(null, { status: 404 }) : { value: { id: 'bad' } },

@@ -73,8 +73,10 @@ describe('QuestionsService', () => {
     );
     using call = getParliamentHttp().beginCall(createMockContext());
     await getQuestions().search(call, { answeringBodyIds: ['13', '35'] }, 0, 10);
+    await getQuestions().search(call, { answeringBodyIds: ['13', '35'] }, 10, 10);
     expect(requests.map((url) => url.pathname)).toEqual([
       '/api/Reference/AnsweringBodies',
+      '/api/writtenquestions/questions',
       '/api/writtenquestions/questions',
     ]);
     expect(requests[1]!.searchParams.getAll('answeringBodies')).toEqual(['13', '35']);

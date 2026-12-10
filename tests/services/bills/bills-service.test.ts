@@ -55,10 +55,12 @@ describe('BillsService authoritative queries', () => {
       },
       call,
     );
+    await getBillsService().search({ stageIds: ['8'], billTypeIds: ['9'], limit: 2 }, call);
     expect(requests.map((url) => url.pathname)).toEqual([
       '/api/v1/Stages',
       '/api/v1/Stages',
       '/api/v1/BillTypes',
+      '/api/v1/Bills',
       '/api/v1/Bills',
     ]);
     expect([...requests[1]!.searchParams]).toEqual([
@@ -105,6 +107,62 @@ describe('BillsService authoritative queries', () => {
       data: { reason: 'unknown_reference_id' },
     });
     expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Stages', '/api/v1/Stages']);
+  });
+
+  it('rejects a repeated reference ID across pages without caching the invalid directory', async () => {
+    let generation = 0;
+    const requests = installBills((url) => {
+      if (url.searchParams.get('Skip') === '0') {
+        generation++;
+        return page([{ id: 7 }], 2);
+      }
+      return page([{ id: generation === 1 ? 7 : 8 }], 2);
+    });
+    using call = getParliamentHttp().beginCall(createMockContext());
+    const service = getBillsService();
+    await expect(service.references('bill_stages', call)).rejects.toMatchObject({
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      data: { reason: 'upstream_contract_mismatch', retryable: false },
+    });
+    const directory = await service.references('bill_stages', call);
+    expect(directory.items.map(({ id }) => id)).toEqual(['7', '8']);
+    expect(requests.map((url) => url.searchParams.get('Skip'))).toEqual(['0', '1', '0', '1']);
+  });
+
+  it('retains all reference provenance after a failed refresh, then discovers new IDs from a complete refresh', async () => {
+    let generation = 0;
+    const requests = installBills((url) => {
+      if (url.pathname === '/api/v1/Bills') return page([bill()]);
+      if (url.pathname !== '/api/v1/Stages') throw new Error(`Unexpected route ${url}`);
+      if (url.searchParams.get('Skip') === '0') {
+        generation++;
+        return page([{ id: 7, name: 'First stage' }], 2);
+      }
+      if (generation === 2) return page([], 2);
+      return page([{ id: generation === 1 ? 8 : 9 }], 2);
+    });
+    using call = getParliamentHttp().beginCall(createMockContext());
+    const service = getBillsService();
+    const first = await service.references('bill_stages', call);
+    const provenance = structuredClone(first.sources);
+    first.items[0]!.name = 'Mutated stage';
+    first.sources[1]!.url = 'https://example.org';
+    await expect(service.search({ stageIds: ['9'], limit: 10 }, call)).rejects.toMatchObject({
+      data: { reason: 'upstream_contract_mismatch' },
+    });
+    expect(await service.references('bill_stages', call)).toEqual({
+      items: [{ id: '7', name: 'First stage' }, { id: '8' }],
+      sources: provenance,
+    });
+    expect(requests.map((url) => url.pathname)).toEqual(Array(4).fill('/api/v1/Stages'));
+
+    await service.search({ stageIds: ['7', '9'], limit: 10 }, call);
+    expect(requests.slice(4).map((url) => url.pathname)).toEqual([
+      '/api/v1/Stages',
+      '/api/v1/Stages',
+      '/api/v1/Bills',
+    ]);
+    expect(requests[6]!.searchParams.getAll('BillStage')).toEqual(['7', '9']);
   });
 
   it('names deduplicated rejected IDs in input order across stageIds and billTypeIds in one error before searching', async () => {

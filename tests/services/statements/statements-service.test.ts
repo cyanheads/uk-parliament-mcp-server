@@ -67,6 +67,24 @@ describe('StatementsService', () => {
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(requests.map((url) => url.pathname)).toEqual(['/api/Reference/AnsweringBodies']);
   });
+  it('refreshes once for a newly added answering body, then keeps known IDs warm', async () => {
+    let directoryReads = 0;
+    const { requests } = installStatements((url) =>
+      url.hostname.startsWith('members-') ? answeringBodies(++directoryReads) : page([]),
+    );
+    using call = getParliamentHttp().beginCall(createMockContext());
+    await getStatements().search(call, { answeringBodyIds: ['1'] }, 0, 10);
+    await getStatements().search(call, { answeringBodyIds: ['1', '2'] }, 0, 10);
+    await getStatements().search(call, { answeringBodyIds: ['2'] }, 10, 10);
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/Reference/AnsweringBodies',
+      '/api/writtenstatements/statements',
+      '/api/Reference/AnsweringBodies',
+      '/api/writtenstatements/statements',
+      '/api/writtenstatements/statements',
+    ]);
+    expect(requests[3]!.searchParams.getAll('answeringBodies')).toEqual(['1', '2']);
+  });
   it('fails a stalled answering-body reference read on the call deadline, not as an unknown ID', async () => {
     vi.useFakeTimers();
     const { requests } = installStatements((url, signal) =>

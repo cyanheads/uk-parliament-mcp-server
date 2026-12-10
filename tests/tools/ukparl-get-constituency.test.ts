@@ -28,7 +28,7 @@ const paths = (requests: URL[]) => requests.map((url) => `${url.pathname}${url.s
 
 /** A successful result whose content[] decodes to exactly its structuredContent, trailer included. */
 function structured(result: Result): Record<string, unknown> {
-  expect(result.isError).not.toBe(true);
+  expect(result.isError, JSON.stringify(result.structuredContent)).not.toBe(true);
   const value = result.structuredContent as Record<string, unknown>;
   // The decoder builds prototype-free objects, so compare values rather than prototypes.
   expect(renderedPayload(text(result))).toEqual(JSON.parse(JSON.stringify(value)));
@@ -700,7 +700,7 @@ describe('ukparl_get_constituency area search', () => {
       },
       truncated: true,
       shown: 10,
-      cap: 20,
+      cap: 650,
     });
     expect(yorks).not.toHaveProperty('resultType');
     expect(yorks.notice).toContain('mode=detail');
@@ -751,6 +751,8 @@ describe('ukparl_get_constituency area search', () => {
     expect(pastEnd.guidance).toBe(
       'The cursor is past the last of 57 rows; repeat without cursor to restart.',
     );
+    expect(paths(requests)).toEqual(['/api/Location/Browse/Country/Scotland']);
+    expect(p2.source).toEqual(p1.source);
     // Rejects cursor bound to another area or to query search before I/O.
     const countBefore = requests.length;
     failure(
@@ -765,14 +767,15 @@ describe('ukparl_get_constituency area search', () => {
     );
     expect(requests).toHaveLength(countBefore);
 
-    const eng = structured(await run({ mode: 'search', area: 'England', limit: 25 }));
+    const eng = structured(await run({ mode: 'search', area: 'England', limit: 651 }));
     expect(eng).toMatchObject({
-      page: { returned: 20, hasMore: true, total: 543 },
+      page: { returned: 543, hasMore: false, total: 543 },
       source: { url: `${ORIGIN}/api/Location/Browse/Country/England` },
-      shown: 20,
-      cap: 20,
+      applied: { limit: 650 },
+      shown: 543,
+      cap: 650,
     });
-    expect(eng.notice).toContain('Requested limit 25 is capped at 20.');
+    expect(eng.notice).toContain('Requested limit 651 is capped at 650.');
     expect(eng.notice).toContain('all nine English regions, sorted by name.');
     expect(eng.notice).not.toContain('/Country/England');
     const engRows = eng.constituencies as { name: string; country: string; region: string }[];
@@ -791,5 +794,30 @@ describe('ukparl_get_constituency area search', () => {
       page: { returned: 0, hasMore: false, total: 0 },
     });
     expect(empty.guidance).toContain('Wales');
+  });
+
+  it('returns 650 area rows at the cap and continues with the exact next row', async () => {
+    const route = '/api/Location/Browse/Country/Scotland';
+    const browse = browseCapture(route);
+    const row = browse.value.childContexts[0]!;
+    browse.value.childContexts = Array.from({ length: 651 }, (_, index) => ({
+      ...row,
+      id: index + 1,
+      name: `Seat ${index + 1}`,
+    }));
+    const requests = installConstituencies({ [route]: { status: 200, body: browse } });
+    const first = structured(await run({ mode: 'search', area: 'Scotland', limit: 650 }));
+    expect(first).toMatchObject({
+      page: { returned: 650, hasMore: true, total: 651 },
+      shown: 650,
+      cap: 650,
+    });
+    const cursor = (first.page as { nextCursor: string }).nextCursor;
+    const last = structured(await run({ mode: 'search', area: 'SCOTLAND', cursor }));
+    expect(last).toMatchObject({
+      page: { returned: 1, hasMore: false, total: 651 },
+      constituencies: [{ constituencyId: '651', name: 'Seat 651' }],
+    });
+    expect(paths(requests)).toEqual([route]);
   });
 });

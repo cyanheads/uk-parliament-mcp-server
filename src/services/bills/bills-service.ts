@@ -4,6 +4,7 @@
  */
 import { z } from '@cyanheads/mcp-ts-core';
 import { invalidParams } from '@cyanheads/mcp-ts-core/errors';
+import { CompleteDirectoryCache } from '../parliament-http/complete-directory-cache.js';
 import { pageFor, readCollectionCursor } from '../parliament-http/parliament-cursors.js';
 import { collectionOf } from '../parliament-http/parliament-delivery.js';
 import {
@@ -61,6 +62,7 @@ export interface BillsReferenceSet {
   /** One per page read; the first page is always read. */
   sources: [Source, ...Source[]];
 }
+type BillsReferenceTopic = 'bill_stages' | 'bill_types';
 /** Only an HTTPS legislation.gov.uk URL establishes a statute handoff. */
 function isLegislationUrl(value: string): boolean {
   const url = URL.parse(value);
@@ -72,13 +74,30 @@ function isLegislationUrl(value: string): boolean {
 /** Read selected Bills branches using one caller-owned transport deadline. */
 export class BillsService {
   private readonly http: ParliamentHttpService;
+  private readonly directories = new CompleteDirectoryCache<
+    BillsReferenceTopic,
+    BillsReferenceSet
+  >();
   constructor(http: ParliamentHttpService) {
     this.http = http;
   }
 
-  /** Fetch every authoritative reference page before callers validate or filter IDs. */
-  async references(
-    topic: 'bill_stages' | 'bill_types',
+  /** Read every reference page, refreshing once if a requested ID is missing from a warm entry. */
+  references(
+    topic: BillsReferenceTopic,
+    call: ParliamentCall,
+    requiredIds: readonly string[] = [],
+  ): Promise<BillsReferenceSet> {
+    return this.directories.read(
+      topic,
+      call.signal,
+      () => this.readReferences(topic, call),
+      ({ items }) => requiredIds.every((id) => items.some((item) => item.id === id)),
+    );
+  }
+
+  private async readReferences(
+    topic: BillsReferenceTopic,
     call: ParliamentCall,
   ): Promise<BillsReferenceSet> {
     const path = topic === 'bill_stages' ? '/api/v1/Stages' : '/api/v1/BillTypes';
@@ -88,14 +107,23 @@ export class BillsService {
         'Take',
       ]);
     const items: BillsReferenceSet['items'] = [];
+    const ids = new Set<string>();
     let response = await page(0);
+    const total = response.data.totalResults;
     const sources: BillsReferenceSet['sources'] = [response.source];
     while (true) {
       const rows = response.data.items ?? [];
-      if (!rows.length && items.length < response.data.totalResults)
+      if (response.data.totalResults !== total || items.length + rows.length > total)
+        throw contractMismatch('Bills reference pages disagreed with their advertised total.');
+      if (!rows.length && items.length < total)
         throw contractMismatch('Bills reference pagination ended before its advertised total.');
-      items.push(...rows.map((item) => Bills.reference.parse(normalizeBillValue(item))));
-      if (items.length >= response.data.totalResults) return { items, sources };
+      for (const row of rows) {
+        const item = Bills.reference.parse(normalizeBillValue(row));
+        if (ids.has(item.id)) throw contractMismatch('Bills reference pages repeated an ID.');
+        ids.add(item.id);
+        items.push(item);
+      }
+      if (items.length === total) return { items, sources };
       response = await page(items.length);
       sources.push(response.source);
     }
@@ -109,7 +137,7 @@ export class BillsService {
       ['bill_types', 'billTypeIds', 'bill type reference ID', input.billTypeIds],
     ] as const) {
       if (!ids?.length) continue;
-      const reference = await this.references(topic, call);
+      const reference = await this.references(topic, call, ids);
       const known = new Set(reference.items.map((item) => item.id));
       const unknown = [...new Set(ids.filter((id) => !known.has(id)))];
       if (unknown.length)
