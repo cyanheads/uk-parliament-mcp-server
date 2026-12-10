@@ -165,6 +165,136 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('ukparl_search_divisions', () => {
+  it.each(['startDate', 'endDate'] as const)(
+    'distinguishes impossible %s from malformed syntax before I/O',
+    async (bound) => {
+      const requests = installDivisions(() => []);
+      const input = { house: 'commons' };
+      error(
+        await runToolContract(ukparlSearchDivisions, { ...input, [bound]: '2025-2-28' }),
+        'invalid_arguments',
+      );
+      error(
+        await runToolContract(ukparlSearchDivisions, { ...input, [bound]: '2025-02-30' }),
+        'invalid_date_range',
+        'Supply real ordered YYYY-MM-DD calendar dates or omit either date bound.',
+      );
+      expect(requests).toEqual([]);
+    },
+  );
+
+  it.each([
+    { house: 'commons', query: "Renters' Rights", memberId: undefined, count: 0, notice: true },
+    { house: 'lords', query: 'Renters’ Rights', memberId: '17', count: 2, notice: true },
+    { house: 'commons', query: 'Renters', memberId: undefined, count: 0, notice: false },
+    { house: 'lords', query: undefined, memberId: undefined, count: 0, notice: false },
+  ] as const)(
+    'explains literal apostrophes without changing search or count: %j',
+    async (input) => {
+      const { house, query, memberId, count, notice } = input;
+      const rows = searchRows(house, memberId, count);
+      const requests = installDivisions((url) =>
+        isCountRequest(url) ? count : upstreamSlice(house, rows, url),
+      );
+      const selection = { house, query, memberId, limit: 1 };
+      const first = await runToolContract(ukparlSearchDivisions, selection);
+      const page = output(first);
+      expect(page.items?.map((row) => row.divisionId)).toEqual(count ? ['100'] : []);
+      expect(first.structuredContent).toMatchObject({
+        totalCount: count,
+        notice: notice
+          ? expect.stringContaining('apostrophe-free keyword')
+          : expect.not.stringContaining('apostrophe-free keyword'),
+      });
+      expect(requests.map(isCountRequest).sort()).toEqual([false, true]);
+      const searchTerm = house === 'commons' ? 'queryParameters.searchTerm' : 'SearchTerm';
+      expect(requests.map((url) => url.searchParams.get(searchTerm))).toEqual([
+        query ?? null,
+        query ?? null,
+      ]);
+      if (memberId) {
+        expect(pageRequests(requests)[0]!.pathname).toBe('/data/Divisions/membervoting');
+        const second = await runToolContract(ukparlSearchDivisions, {
+          ...selection,
+          cursor: page.page!.nextCursor,
+        });
+        expect(output(second).items?.map((row) => row.divisionId)).toEqual(['101']);
+        expect(second.structuredContent).toMatchObject({
+          notice: expect.stringContaining('apostrophe-free keyword'),
+        });
+        expect(second.structuredContent).not.toHaveProperty('totalCount');
+        expect(requests).toHaveLength(3);
+        expect(requests.at(-1)?.searchParams.get(searchTerm)).toBe(query);
+      }
+    },
+  );
+
+  it('clamps a Lords roster to 1000 rows and truncates only while a row remains', async () => {
+    const requests = installDivisions(() => ({
+      ...lordsDivision(),
+      contents: Array.from({ length: 1001 }, (_, i) => ({ memberId: i + 1 })),
+      contentTellers: [],
+      notContents: [],
+      notContentTellers: [],
+    }));
+    const input = { house: 'lords', mode: 'voters', divisionId: '42' };
+    const result = await runToolContract(ukparlSearchDivisions, { ...input, limit: 5000 });
+    const first = output(result);
+    expect(first.page).toMatchObject({ total: 1001, returned: 1000, hasMore: true });
+    expect(first.voters?.at(-1)?.memberId).toBe('1000');
+    expect(result.structuredContent).toMatchObject({
+      applied: { limit: 1000 },
+      requestedLimit: 5000,
+      truncation: { shown: 1000, cap: 1000 },
+      notice: expect.stringContaining('Requested limit 5000 is capped at 1000.'),
+    });
+    const finished = await runToolContract(ukparlSearchDivisions, {
+      ...input,
+      cursor: first.page!.nextCursor,
+      limit: 5000,
+    });
+    const last = output(finished);
+    expect(last.page).toEqual({ total: 1001, returned: 1, hasMore: false });
+    expect(last.voters?.map((voter) => voter.memberId)).toEqual(['1001']);
+    expect(finished.structuredContent).toMatchObject({ requestedLimit: 5000 });
+    expect(finished.structuredContent).not.toHaveProperty('truncation');
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/data/Divisions/42',
+      '/data/Divisions/42',
+    ]);
+  });
+
+  it('returns a complete 651-row Commons roster in one exchange at limit 700', async () => {
+    const requests = installDivisions(() => ({
+      ...commonsDivision(2071),
+      Ayes: Array.from({ length: 646 }, (_, i) => ({ MemberId: i + 1 })),
+      AyeTellers: [{ MemberId: 2 }, { MemberId: 647 }],
+      Noes: [{ MemberId: 648 }, { MemberId: 649 }],
+      NoTellers: [{ MemberId: 650 }],
+      NoVoteRecorded: [{ MemberId: 651 }],
+    }));
+    const result = await runToolContract(ukparlSearchDivisions, {
+      house: 'commons',
+      mode: 'voters',
+      divisionId: '2071',
+      limit: 700,
+    });
+    const value = output(result);
+    expect(value.page).toEqual({ total: 651, returned: 651, hasMore: false });
+    expect(value.voters?.map((voter) => voter.memberId)).toEqual(
+      Array.from({ length: 651 }, (_, i) => String(i + 1)),
+    );
+    expect(value.voters?.filter((voter) => voter.isTeller).map((voter) => voter.memberId)).toEqual([
+      '2',
+      '647',
+      '650',
+    ]);
+    expect(value.voters?.at(-1)).toMatchObject({ memberId: '651', lobby: 'not_recorded' });
+    expect(result.structuredContent).not.toHaveProperty('requestedLimit');
+    expect(result.structuredContent).not.toHaveProperty('truncation');
+    expect(requests.map((url) => url.pathname)).toEqual(['/data/division/2071.json']);
+  });
+
   it.each([
     { MemberId: 1, MemberVotedAye: true, MemberVotedNo: true, MemberWasTeller: false },
     { MemberId: 1, MemberVotedAye: false, MemberVotedNo: false, MemberWasTeller: false },
@@ -835,9 +965,9 @@ describe('ukparl_search_divisions', () => {
       const ids: string[] = [];
       const tellers: string[] = [];
       let cursor: string | undefined;
-      // 999 clamps to the voters cap of 50; the cursor then resumes under limit 4 and the default 20.
+      // A 50-row page has the old cap's offset; resume it under limit 4 and the default 20.
       for (const [limit, returned] of [
-        [999, 50],
+        [50, 50],
         [4, 4],
         [undefined, 6],
       ] as const) {
@@ -853,9 +983,8 @@ describe('ukparl_search_divisions', () => {
         expect(value.page).toMatchObject({ returned, total: 60, hasMore: returned !== 6 });
         expect(value.voters).toHaveLength(returned);
         expect(result.structuredContent).toMatchObject({
-          applied: { limit: limit === 999 ? 50 : (limit ?? 20), returned },
-          ...(limit === 999 ? { requestedLimit: 999 } : {}),
-          ...(returned !== 6 ? { truncation: { shown: returned, cap: 50 } } : {}),
+          applied: { limit: limit ?? 20, returned },
+          ...(returned !== 6 ? { truncation: { shown: returned, cap: 1000 } } : {}),
         });
         if (returned === 6) expect(result.structuredContent).not.toHaveProperty('truncation');
         ids.push(...value.voters!.map((row) => row.memberId));
