@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.4.1](changelog/0.4.x/0.4.1.md) — 2026-12-10
+
+Search dated Commons register editions and publications across committees, and retrieve larger voter roster pages.
+
 ## [0.4.0](changelog/0.4.x/0.4.0.md) — 2026-12-05
 
 Adds ukparl_search_interests for the Commons Register of Interests, constituency area browse, Hansard speaking-order section paging, decimal-string join keys, reference topics, opt-in usage reports, and Bills/Questions/Statements fixes.
