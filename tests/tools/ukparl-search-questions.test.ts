@@ -567,6 +567,54 @@ describe('ukparl_search_questions', () => {
       expect(text(result)).not.toMatch(/any term \(OR\)/i);
     }
   });
+  it('keeps the source holding flag independent of any inferred substantive answer date', async () => {
+    installQuestions(() =>
+      page([{ ...question(), answerIsHolding: true, dateHoldingAnswer: null }]),
+    );
+    const result = await run({ answered: true });
+    expect(result.structuredContent).toMatchObject({
+      items: [{ answerIsHolding: true, dateHoldingAnswer: null }],
+      applied: { answerState: 'Answered' },
+    });
+    expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+  });
+  it.each([
+    [{ answered: false }, [], true],
+    [{ answered: true }, [true], true],
+    [{ answeredFrom: '2026-02-04' }, [false, true], true],
+    [{ answeredTo: '2026-02-04' }, [true], true],
+    [{ answered: true }, [false, null, undefined], false],
+    [{}, [true], false],
+    [{ mode: 'detail', questionId: '701' }, [true], false],
+  ] as const)(
+    'explains holding replies for the delivered selection %j, flags %j',
+    async (input, flags, warn) => {
+      installQuestions((url) =>
+        url.pathname.endsWith('/701')
+          ? item()
+          : page(flags.map((flag, index) => ({ ...question(701 + index), answerIsHolding: flag }))),
+      );
+      const result = await run(input);
+      expect(result.isError).not.toBe(true);
+      const notice = z.object({ notice: z.string() }).parse(result.structuredContent).notice;
+      expect(notice.includes('holding repl')).toBe(warn);
+      expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+    },
+  );
+  it('adds holding guidance only when the oversized question is actually delivered', async () => {
+    const rows = [{ ...question(), answerIsHolding: false }, question(702, 'x'.repeat(30_000))];
+    installQuestions((url) => page(rows.slice(Number(url.searchParams.get('skip'))), 2));
+    const first = await run({ answered: true });
+    expect(first.structuredContent).toMatchObject({ page: { returned: 1, hasMore: true } });
+    const output = ukparlSearchQuestions.output.parse(first.structuredContent);
+    expect(text(first)).not.toMatch(/holding reply counts as answered/i);
+    const next = await run({ answered: true, cursor: output.page!.nextCursor });
+    expect(next.structuredContent).toMatchObject({
+      delivery: 'outline',
+      notice: expect.stringContaining('holding reply counts as answered'),
+    });
+    expect(renderedPayload(text(next))).toEqual(next.structuredContent);
+  });
   it('returns entity 404 as a miss with numeric UIN recovery, without inventing a record', async () => {
     const { requests } = installQuestions(() => new Response(null, { status: 404 }));
     const result = await run({ mode: 'detail', questionId: '42' });

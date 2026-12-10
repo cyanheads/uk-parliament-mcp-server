@@ -98,7 +98,7 @@ const OutputSchema = z.object({
 export const ukparlSearchQuestions = tool('ukparl_search_questions', {
   title: 'Search written questions',
   description:
-    'Search Westminster written questions and answer previews by text, exact UIN, asking or answering member, House, answering body, answer state and dates. Space-separated query terms match any term (OR; boolean AND unsupported); wrap a phrase in double quotes ("...") for an exact match. An undated UIN returns candidates across sessions; narrow with tabling dates and retrieve mode=detail with a returned questionId for complete question and answer HTML, corrections and attachment links. A UIN is not a questionId and never determines House. Search includes all sessions and withdrawn questions. Follow collection cursors unchanged; use contentCursor for lossless oversized answers.',
+    'Search Westminster written questions and answer previews by text, exact UIN, asking or answering member, House, answering body, answer state and dates. Space-separated query terms match any term (OR; boolean AND unsupported); wrap a phrase in double quotes ("...") for an exact match. An undated UIN returns candidates across sessions; narrow with tabling dates and retrieve mode=detail with a returned questionId for complete question and answer HTML, corrections and attachment links. A UIN is not a questionId and never determines House. Search includes all sessions and withdrawn questions. A holding reply counts as answered, including for answer-date filters. Follow collection cursors unchanged; use contentCursor for lossless oversized answers.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     mode: z
@@ -130,7 +130,9 @@ export const ukparlSearchQuestions = tool('ukparl_search_questions', {
     answered: z
       .boolean()
       .optional()
-      .describe('True answered, false unanswered, omission either; search only.'),
+      .describe(
+        'True selects answered questions, including holding replies. False selects unanswered questions. Omit to select either state; search only.',
+      ),
     tabledFrom: optionalText(DateShapeSchema).describe(
       'Inclusive tabling start YYYY-MM-DD; search only.',
     ),
@@ -138,10 +140,10 @@ export const ukparlSearchQuestions = tool('ukparl_search_questions', {
       'Inclusive tabling end YYYY-MM-DD; search only.',
     ),
     answeredFrom: optionalText(DateShapeSchema).describe(
-      'Inclusive answer start YYYY-MM-DD; search only.',
+      'Inclusive answer start YYYY-MM-DD, including holding replies; search only.',
     ),
     answeredTo: optionalText(DateShapeSchema).describe(
-      'Inclusive answer end YYYY-MM-DD; search only.',
+      'Inclusive answer end YYYY-MM-DD, including holding replies; search only.',
     ),
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque search continuation; repeat unchanged filters.',
@@ -497,14 +499,29 @@ export const ukparlSearchQuestions = tool('ukparl_search_questions', {
         page: selected.page,
         ...(selected.items[0] ? { identity: { questionId: selected.items[0].questionId } } : {}),
       }),
-      enrichmentFor: (selected) => ({
-        ...enrichment,
-        total: selected.page.total,
-        truncated: selected.page.hasMore,
-        shown: selected.page.returned,
-        cap: LIMIT_CAP,
-        notice: `${notice}${selected.page.returned === 0 ? ' No questions matched; broaden the search or reduce filters.' : ''}`,
-      }),
+      enrichmentFor: (selected) => {
+        let searchNotice = notice;
+        if (selected.page.returned === 0)
+          searchNotice += ' No questions matched; broaden the search or reduce filters.';
+        if (filters.answered === false) {
+          searchNotice +=
+            ' Questions with only a holding reply count as answered and are excluded.';
+        } else if (
+          (filters.answered || filters.answeredFrom || filters.answeredTo) &&
+          selected.items.some((item) => item.answerIsHolding === true)
+        ) {
+          searchNotice +=
+            ' A holding reply counts as answered. Check answerIsHolding and dateHoldingAnswer before treating dateAnswered as a substantive reply date.';
+        }
+        return {
+          ...enrichment,
+          total: selected.page.total,
+          truncated: selected.page.hasMore,
+          shown: selected.page.returned,
+          cap: LIMIT_CAP,
+          notice: searchNotice,
+        };
+      },
       applyEnrichment: (values) => ctx.enrich(values),
     });
   },
