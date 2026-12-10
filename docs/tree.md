@@ -1,6 +1,6 @@
 # uk-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-06 03:33:31
+Generated on: 2026-12-10 09:33:01
 
 ```text
 uk-parliament-mcp-server/
@@ -186,6 +186,7 @@ uk-parliament-mcp-server/
 │   │   │   └── members-service.ts
 │   │   ├── parliament-http/
 │   │   │   ├── answering-body-filter.ts
+│   │   │   ├── complete-directory-cache.ts
 │   │   │   ├── parliament-cursors.ts
 │   │   │   ├── parliament-delivery.ts
 │   │   │   ├── parliament-http-service.ts
@@ -230,6 +231,7 @@ uk-parliament-mcp-server/
 │   │   │   ├── members-fixtures.ts
 │   │   │   └── members-service.test.ts
 │   │   ├── parliament-http/
+│   │   │   ├── complete-directory-cache.test.ts
 │   │   │   ├── parliament-cursors.test.ts
 │   │   │   ├── parliament-delivery.test.ts
 │   │   │   ├── parliament-http-service.test.ts

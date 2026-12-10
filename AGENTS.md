@@ -61,7 +61,7 @@ Read `src/mcp-server/tools/definitions/ukparl-search-bills.tool.ts` for summary 
 
 Eight official API origins are fixed in `src/services/parliament-http/parliament-http-service.ts`. Requests are HTTPS GETs with verified relative routes and query allowlists; published links remain output data, never request targets. No server-specific environment variables, API keys, persisted corpus, or personal-data cache are used.
 
-Keep bill-specific stage occurrences distinct from reference stage IDs, division IDs scoped to their House, question and statement IDs distinct from UINs, and committee person IDs distinct from Members API join keys. Bill, member, division, question, and statement search records are summaries; `ukparl_search_interests` returns complete records from the House of Commons latest published register snapshot only. Only supplied authoritative legislation.gov.uk links establish a statute handoff. Preserve source coverage caveats, especially Hansard's incomplete historical coverage.
+Keep bill-specific stage occurrences distinct from reference stage IDs, division IDs scoped to their House, question and statement IDs distinct from UINs, and committee person IDs distinct from Members API join keys. Bill, member, division, question, and statement search records are summaries; `ukparl_search_interests` returns complete records from the latest or a selected published House of Commons register edition. Only supplied authoritative legislation.gov.uk links establish a statute handoff. Preserve source coverage caveats, especially Hansard's incomplete historical coverage.
 
 ### Context used here
 

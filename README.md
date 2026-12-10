@@ -46,13 +46,13 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 | `ukparl_search_questions` | Search question and answer previews or retrieve complete question details |
 | `ukparl_search_statements` | Search written ministerial statement previews or retrieve complete statement details |
 | `ukparl_get_committee` | Discover committees and business; retrieve memberships, publications, written/oral evidence metadata, and the evidence Html rendition |
-| `ukparl_search_interests` | Search House of Commons registered financial interests in the latest published register snapshot |
+| `ukparl_search_interests` | Search House of Commons registered financial interests in the latest or a selected published register edition |
 
 ## Capability reference
 
 ### `ukparl_lookup_reference` <sub>tool</sub>
 
-- `topic`: `identifiers`, `coverage`, `bill_stages`, `bill_types`, `parties`, `departments`, `answering_bodies`, `publication_types`, or `interest_categories`; live directories default to 10 rows, capped at 20, with optional `nameContains` AND-token filtering
+- `topic`: `identifiers`, `coverage`, `bill_stages`, `bill_types`, `parties`, `departments`, `answering_bodies`, `publication_types`, `interest_categories`, or `registers`; live directories default to 10 rows, capped at 20, with optional `nameContains` AND-token filtering on named directories. The `registers` topic lists dated editions newest first and takes no name filter
 - `house` is required only for `parties`; that directory covers active parties in the selected House, not every historical party. Static guides accept neither House nor name filters
 - Identifier guidance distinguishes reference `stageId` from bill-specific `billStageId`, House-scoped division IDs, Questions API IDs from UINs, committee person IDs from Members API IDs, `constituencyId` (each boundary set has its own) from `electionId`, `publicationTypeId` from `publicationId`, and `interestId` / `categoryId`
 - `departments` IDs feed `ukparl_search_bills.departmentId` (distinct from `answering_bodies` for questions and statements), `publication_types` feeds `ukparl_get_committee` `publicationTypeIds`, and `interest_categories` lists House of Commons categories for `ukparl_search_interests`
@@ -97,7 +97,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_get_constituency` <sub>tool</sub>
 
-- `mode: "search"` (default) accepts optional `query` (part of a current seat name or a postcode; `resultType` reports how the source matched it), optional `area` (exclusive with `query`; 4 UK nations + 9 English regions, paged locally; `England` fans out across its 9 regions sorted by name; area rows return `{ constituencyId, name, country, region }` and omit detail fields — use `mode: "detail"` for dates and current MP), or neither to list all 650 current seats. Defaults to 10 rows, capped at 20
+- `mode: "search"` (default) accepts optional `query` (part of a current seat name or a postcode; `resultType` reports how the source matched it), optional `area` (exclusive with `query`; 4 UK nations + 9 English regions, paged locally; `England` fans out across its 9 regions sorted by name; area rows return `{ constituencyId, name, country, region }` and omit detail fields — use `mode: "detail"` for dates and current MP), or neither to list all 650 current seats. Defaults to 10 rows. Area browse can return up to 650 seats from a directory cached for one hour. Other constituency searches return up to 20
 - The other modes require `constituencyId`: `detail`; `representations`, membership periods with `memberId` for `ukparl_get_member` (a member can repeat); `election_results`, a seat's elections without candidates; `election_result`, one election with its candidates, the latest unless `electionId` from `election_results` is set
 - Each boundary set has its own `constituencyId` (Bath is 3895 since 2024 and 3308 before). Search covers current seats only: an abolished seat's ID is the `constituencyId` on a `ukparl_get_member` roles `representations` or `electionsContested` row
 - `turnout` counts valid votes, not a percentage; `voteShare` is a fraction of 1. Candidate `memberId` is null in the source, winners included, so reach winners through `representations`. Older seats have partial coverage: an empty list never means no MP or election
@@ -108,7 +108,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 ### `ukparl_search_divisions` <sub>tool</sub>
 
 - Required `house`: `commons` or `lords`; `mode`: `search` (default), `detail`, `voters`, or `party_totals`. Search accepts `query`, `memberId`, and inclusive `startDate` / `endDate`; defaults to 5 divisions, capped at 24 for Commons and 10 for Lords
-- Other modes require a `divisionId` from the same House. Voters default to 20 rows, capped at 50, with exact source `party` labels and `lobby`: Commons `aye`, `no`, `not_recorded`; Lords `content`, `not_content`
+- Other modes require a `divisionId` from the same House. Voters default to 20 rows, capped at 1000, with exact source `party` labels and `lobby`: Commons `aye`, `no`, `not_recorded`; Lords `content`, `not_content`
 - Detail preserves headline counts and teller identities; `partyTotals` counts listed non-tellers and tellers separately. `not_recorded` is the source list, never an abstention claim; member searches include teller participation
 - Search with `memberId` returns `memberVote: { memberId, lobby, wasTeller }` on each result, using the House's recorded lobby. A missing result does not imply abstention
 - A first search page adds `totalCount` from the official House count when available; when it is not, a notice says why and `page.nextCursor` still pages while `hasMore` is true. Voters report their roster total
@@ -128,7 +128,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 - `mode: "search"` (default) accepts `query`, `uin`, asking-member `memberId`, `answeringMemberId`, `house`, up to 20 `answeringBodyIds`, `answered`, and inclusive `tabledFrom` / `tabledTo` / `answeredFrom` / `answeredTo` dates (`YYYY-MM-DD`). Defaults to 10 previews, capped at 100
 - Space-separated `query` terms match any term (OR; boolean `AND` unsupported); wrap a phrase in double quotes (`"..."`) for an exact match. Multi-term unquoted or partially-quoted queries append an OR notice
-- Search includes all sessions and withdrawn questions; omitted `answered` includes either state. `mode: "detail"` takes a returned `questionId` alone for complete question/answer HTML, corrections, and attachment metadata; a UIN is not a `questionId`
+- Search includes all sessions and withdrawn questions. Omitted `answered` includes either state. A holding reply counts as answered and can match answer-date filters. `mode: "detail"` takes a returned `questionId` alone for complete question/answer HTML, corrections, and attachment metadata; a UIN is not a `questionId`
 - `uin` retains leading zeros and normalizes the `HL` prefix. Without dates, reused UINs can return candidates across sessions; combine `tabledFrom` / `tabledTo` and House filters to narrow them, then retrieve a returned `questionId`
 - Results distinguish `detailLevel: "summary"` from `"complete"`; detail misses return `found: false` with `guidance`. Attachments are links and metadata, not downloaded files
 
@@ -146,20 +146,20 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_get_committee` <sub>tool</sub>
 
-- `mode: "search"` (default) accepts `query`, `house` (`commons`, `lords`, `joint`), and `status: Current|Former|All`. `detail`, `members`, and `publications` require `committeeId`; `inquiries` accepts it optionally for committee-specific or cross-committee discovery. Every collection mode defaults to 10 records, capped at 100
+- `mode: "search"` (default) accepts `query`, `house` (`commons`, `lords`, `joint`), and `status: Current|Former|All`. `detail` and `members` require `committeeId`. Both `inquiries` and `publications` accept it for a committee-specific search or can search across committees. Every collection mode defaults to 10 records, capped at 100
 - `inquiry` requires `businessId`; `publication` requires `publicationId`. `businessId` can also filter publications. `membership` selects `all` (default), `current`, or `former` in members mode; `query` in inquiries/publications requires at least two characters
 - `inquiries` accepts `status: Open|Closed`, `acceptingEvidence`, inclusive `openedFrom` / `openedTo` dates, and `sortOrder: DateOpenedNewest|DateOpenedOldest|PublicationDateAscending|PublicationDateDescending`. `acceptingEvidence: true` restricts to accepting businesses; false is the same as omitting it. All business types remain labelled by `isInquiry`
 - `publications` accepts repeated `publicationTypeIds` (resolved via `ukparl_lookup_reference` `topic: "publication_types"`), inclusive `publishedFrom` / `publishedTo` dates, and `sortOrder: PublicationDateAscending|PublicationDateDescending|ResponseDateAscending|ResponseDateDescending`. Omitted filters preserve source defaults
 - `evidence` requires `businessId` and `evidenceType: written|oral`; `evidence_detail` and `evidence_document` require `evidenceId` and the same `evidenceType`. These IDs occupy separate written/oral namespaces. Records retain typed entities and `sourcePath` relationships, witnesses, organisations, dates, source state, and supplied document links. Publications remain separate reports, responses, and correspondence
 - `evidence_document` returns the evidence record plus `documentHtml`, the published Html rendition decoded verbatim (no text extraction), and `documentSource` for that request. A record with no Html rendition, or a document 404, stays `found: true` with a notice. No other mode downloads a file
-- Every file entity with a `fileDataFormat` carries `apiRoute`, a relative Committees API route that returns base64 JSON, not a public page; `url` stays as supplied, null when the source gives none. List items omit what every row repeats: publication items omit `committee`, and written-evidence items omit `committees` and `committeeBusiness`. The detail modes return them
+- Every file entity with a `fileDataFormat` carries `apiRoute`, a relative Committees API route that returns base64 JSON, not a public page; `url` stays as supplied, null when the source gives none. List items omit what every row repeats: committee-scoped publication items omit `committee`, and written-evidence items omit `committees` and `committeeBusiness`. The detail modes return them
 
 ---
 
 ### `ukparl_search_interests` <sub>tool</sub>
 
 - Optional `categoryId` (from `ukparl_lookup_reference` `topic: "interest_categories"`), `memberId`, and inclusive `registeredFrom` / `registeredTo` / `publishedFrom` / `publishedTo` (`YYYY-MM-DD`, no implicit window); defaults to 10 records, capped at 20. No donor-name filter exists upstream — inspect returned `summary` and `fields`
-- Scope: House of Commons only (House of Lords interests remain in `ukparl_get_member` `section: "interests"`, `house: "lords"`) and latest published register snapshot only (expired entries removed from the current register do not appear)
+- Scope: House of Commons only (House of Lords interests remain in `ukparl_get_member` `section: "interests"`, `house: "lords"`) and one published edition per search. Omit `registerId` for the latest snapshot or select a dated edition from `ukparl_lookup_reference` with `topic: "registers"`. Expired entries can survive in earlier editions
 - Returns `detailLevel: "complete"` records identical to the singular interest endpoint; child employment payments (categories `1` and `2`) appear as top-level items carrying `parentInterestId`
 
 ## Features
@@ -181,7 +181,7 @@ Agent-friendly output:
 - Compact JSON — content renders complete values as reversible JSON blocks with clickable source links. An outline entry's optional `jsonValue` is complete JSON text you can decode directly; its `contentCursor` still retrieves the same value. Fragment sizes adapt to the response budget; concatenate their JSON text before decoding
 - Explicit recovery — `invalid_cursor` restarts a selection; `source_changed` restarts content retrieval after an upstream revision. An upstream 5xx is `http_server_error`, a spent call budget is `call_deadline_exceeded`, and data that fails its expected shape or contradicts its own totals is `upstream_contract_mismatch`; each tool's hint names its next step, including the narrower inputs that reduce upstream work where the tool has them. Search previews, missing records, and unavailable collections remain distinct
 - Selector errors name each missing or incompatible field and its repair in deterministic order, before network requests; existing error reasons and recovery hints remain stable
-- The `uk-parliament-guide` skill carries the identifier chains across Members, Constituencies, Bills, Votes, Hansard, Questions, Statements, Committees, and Commons Interests IDs, plus the gates for choosing a House, a member's past party, unrecorded votes, official counts, written versus spoken records, and Commons-only latest-snapshot interests; MCP clients read it as the resource `skill://uk-parliament-guide/SKILL.md`, and it ships in the npm package under `skills/`
+- The `uk-parliament-guide` skill carries the identifier chains across Members, Constituencies, Bills, Votes, Hansard, Questions, Statements, Committees, and Commons Interests IDs, plus the gates for choosing a House, a member's past party, unrecorded votes, official counts, written versus spoken records, and Commons register editions; MCP clients read it as the resource `skill://uk-parliament-guide/SKILL.md`, and it ships in the npm package under `skills/`
 
 ## Getting started
 
