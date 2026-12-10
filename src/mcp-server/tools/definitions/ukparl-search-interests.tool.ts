@@ -31,6 +31,7 @@ const LIMIT_CAP = INTERESTS_PAGE_CAP;
 const FiltersSchema = z.object({
   categoryId: z.string().optional().describe('Interest category decimal ID.'),
   memberId: z.string().optional().describe('Members API decimal ID.'),
+  registerId: z.string().optional().describe('Explicit Commons register edition ID.'),
   registeredFrom: z.string().optional().describe('Inclusive start YYYY-MM-DD registration date.'),
   registeredTo: z.string().optional().describe('Inclusive end YYYY-MM-DD registration date.'),
   publishedFrom: z.string().optional().describe('Inclusive start YYYY-MM-DD publication date.'),
@@ -41,8 +42,9 @@ const AppliedSchema = z.object({
   source: z.literal('interests').describe('Official Register of Interests API.'),
   house: z.literal('commons').describe('House of Commons only; Lords stays in ukparl_get_member.'),
   snapshot: z
-    .literal('latest_published_register')
-    .describe('Latest published Commons register snapshot only; expired entries are absent.'),
+    .enum(['latest_published_register', 'register_edition'])
+    .describe('Default latest Commons snapshot or explicitly selected edition.'),
+  registerId: z.string().optional().describe('Explicit Commons register edition ID.'),
   limit: z.number().int().describe('Effective maximum whole interest records.'),
   filters: z
     .literal('/filters')
@@ -65,19 +67,24 @@ const OutputSchema = z.object({
 });
 
 const SCOPE_NOTICE =
-  'Covers House of Commons only (for House of Lords interests, call ukparl_get_member with section=interests and house=lords) and queries only the latest published register snapshot (expired entries removed from the current register do not appear).';
+  'Covers House of Commons only (for House of Lords interests, call ukparl_get_member with section=interests and house=lords).';
+const EMPTY_GUIDANCE =
+  'No interests matched. Call ukparl_lookup_reference with topic=interest_categories to verify categoryId, broaden date filters, or check the Commons edition in use. Lords interests are in ukparl_get_member section=interests house=lords.';
 
-/** Search Commons registered financial interests across MPs in the latest published register snapshot. */
+/** Search Commons registered financial interests in the latest snapshot or a chosen edition. */
 export const ukparlSearchInterests = tool('ukparl_search_interests', {
   title: 'Search registered interests',
   description:
-    'Search House of Commons Register of Members Financial Interests across MPs by category, member, registration date or publication date. Covers House of Commons only (Lords interests remain in ukparl_get_member with section=interests and house=lords) and only the latest published register snapshot (expired entries removed from the current register do not appear). Resolve categoryId via ukparl_lookup_reference topic=interest_categories and memberId via ukparl_search_members. No donor-name filter exists upstream; inspect returned summary and fields. Returned records match the singular interest endpoint identically (detailLevel=complete); child employment payments (categories 1 and 2) appear as top-level items carrying parentInterestId. Date bounds are inclusive YYYY-MM-DD calendar dates with no implicit window. Follow opaque collection cursors with unchanged filters; use contentCursor for lossless oversized records.',
+    'Search House of Commons Register of Members Financial Interests across MPs by category, member, registration date or publication date. Covers House of Commons only (Lords interests remain in ukparl_get_member with section=interests and house=lords). Uses the latest published register snapshot (expired entries removed from the current register do not appear) unless registerId selects an edition. Resolve categoryId via ukparl_lookup_reference topic=interest_categories, registerId via topic=registers and memberId via ukparl_search_members. No donor-name filter exists upstream; inspect returned summary and fields. Returned records match the singular interest endpoint identically (detailLevel=complete); child employment payments (categories 1 and 2) appear as top-level items carrying parentInterestId. Date bounds are inclusive YYYY-MM-DD calendar dates with no implicit window. Follow opaque collection cursors with unchanged filters; use contentCursor for lossless oversized records.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     categoryId: optionalText(IdSchema).describe(
       'Interest category decimal ID from ukparl_lookup_reference topic=interest_categories.',
     ),
     memberId: optionalText(IdSchema).describe('Members API decimal ID from ukparl_search_members.'),
+    registerId: optionalText(IdSchema).describe(
+      'Edition ID from ukparl_lookup_reference topic=registers.',
+    ),
     registeredFrom: optionalText(DateShapeSchema).describe(
       'Inclusive start YYYY-MM-DD registration date.',
     ),
@@ -102,12 +109,10 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
   }),
   output: OutputSchema,
   enrichment: {
-    applied: AppliedSchema.describe(
-      'Effective filters, Commons latest-snapshot scope and date semantics.',
-    ),
+    applied: AppliedSchema.describe('Effective filters, Commons edition and date semantics.'),
     notice: z.string().describe('Licence, Commons-only snapshot scope and workload notices.'),
     requestedLimit: z.number().int().optional().describe('Original page-size request when capped.'),
-    total: z.number().int().optional().describe('Upstream total matches in the latest snapshot.'),
+    total: z.number().int().optional().describe('Upstream total matches in the selected edition.'),
     truncated: z.boolean().optional().describe('Further whole search results remain.'),
     shown: z.number().int().optional().describe('Actually emitted whole search results.'),
     cap: z
@@ -126,6 +131,14 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
     cap: { render: enrichmentField('cap') },
   },
   errors: [
+    {
+      reason: 'unknown_reference_id',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'The requested registerId is absent from the Commons register.',
+      recovery:
+        'Call ukparl_lookup_reference with topic=registers and repeat ukparl_search_interests with a published registerId.',
+    },
     {
       reason: 'invalid_date_range',
       code: JsonRpcErrorCode.InvalidParams,
@@ -285,6 +298,7 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
     const filters = FiltersSchema.parse({
       ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
       ...(input.memberId !== undefined ? { memberId: input.memberId } : {}),
+      ...(input.registerId !== undefined ? { registerId: input.registerId } : {}),
       ...(input.registeredFrom !== undefined ? { registeredFrom: input.registeredFrom } : {}),
       ...(input.registeredTo !== undefined ? { registeredTo: input.registeredTo } : {}),
       ...(input.publishedFrom !== undefined ? { publishedFrom: input.publishedFrom } : {}),
@@ -301,12 +315,17 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
     const applied = AppliedSchema.parse({
       source: 'interests',
       house: 'commons',
-      snapshot: 'latest_published_register',
+      snapshot: input.registerId === undefined ? 'latest_published_register' : 'register_edition',
+      ...(input.registerId !== undefined ? { registerId: input.registerId } : {}),
       limit,
       filters: '/filters',
       dateSemantics: 'inclusive calendar dates; no implicit date window',
     });
-    const baseNotice = `${LICENCE_NOTICE} ${SCOPE_NOTICE}${capped ? ` Requested limit ${input.limit} is capped at ${LIMIT_CAP}.` : ''}`;
+    const snapshotNotice =
+      input.registerId === undefined
+        ? 'Queries the latest published register snapshot unless registerId selects an edition; expired entries removed from the current register do not appear.'
+        : `Queries Commons register edition ${input.registerId}.`;
+    const baseNotice = `${LICENCE_NOTICE} ${SCOPE_NOTICE} ${snapshotNotice}${capped ? ` Requested limit ${input.limit} is capped at ${LIMIT_CAP}.` : ''}`;
     const enrichment = { applied, ...(capped ? { requestedLimit: input.limit } : {}) };
     const selection = { filters, limit, cursor: input.cursor };
     using call = getParliamentHttp().beginCall(ctx);
@@ -316,12 +335,7 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
       source: response.source,
       items: shown,
       page: pageFor(cursor, shown.length, response.totalResults),
-      ...(response.items.length === 0
-        ? {
-            guidance:
-              'No interests matched. Call ukparl_lookup_reference with topic=interest_categories to verify categoryId, broaden date filters, or note that this API covers only Commons MPs in the latest published register snapshot (use ukparl_get_member section=interests house=lords for Peers).',
-          }
-        : {}),
+      ...(response.items.length === 0 ? { guidance: EMPTY_GUIDANCE } : {}),
     }));
     return deliverPayload(collection.repage(response.items), {
       tool: 'ukparl_search_interests',
@@ -339,7 +353,7 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
         truncated: selected.page.hasMore,
         shown: selected.page.returned,
         cap: LIMIT_CAP,
-        notice: `${baseNotice}${selected.page.returned === 0 ? ' No interests matched; call ukparl_lookup_reference with topic=interest_categories to verify categoryId or check Commons-only latest-snapshot scope.' : ''}`,
+        notice: `${baseNotice}${selected.page.returned === 0 ? ` ${EMPTY_GUIDANCE}` : ''}`,
       }),
       applyEnrichment: (values) => ctx.enrich(values),
     });

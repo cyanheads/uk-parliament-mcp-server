@@ -74,6 +74,19 @@ export const RawCategoriesPageSchema = z.object({
   items: z.array(RawInterestCategorySchema).nullable(),
 });
 
+/** Edition metadata from the Commons register directory or singular edition route. */
+export const RawRegisterSchema = z.object({
+  id: z.int32().positive(),
+  publishedDate: z.iso.date(),
+  type: z.literal('Commons'),
+});
+export type RawRegister = z.output<typeof RawRegisterSchema>;
+
+/** Paginated edition directory from `GET /api/v1/Registers`. */
+export const RawRegistersPageSchema = RawCategoriesPageSchema.extend({
+  items: z.array(RawRegisterSchema).nullable(),
+});
+
 /** Paginated interests search result from `GET /api/v1/Interests`. */
 export const RawInterestsPageSchema = z.object({
   skip: z.number().int().nonnegative(),

@@ -24,6 +24,7 @@ import {
   nullRegistrationInterest,
   parentEmploymentInterest,
   propertyInterest,
+  register,
   visitInterest,
 } from './interests-fixtures.js';
 
@@ -34,6 +35,100 @@ afterEach(() => {
 });
 
 describe('InterestsService', () => {
+  it('caches complete isolated register directory results until the hour expires', async () => {
+    vi.useFakeTimers();
+    const { requests } = installInterests(() => ({
+      skip: 0,
+      take: 100,
+      totalResults: 1,
+      items: [register()],
+    }));
+    using firstCall = getParliamentHttp().beginCall(createMockContext());
+    const first = await getInterestsService().registers(firstCall);
+    expect(first.items).toEqual([{ id: '773', publishedDate: '2025-07-14', type: 'Commons' }]);
+    first.items[0]!.id = '1';
+    first.sources[0].url = 'https://example.test/';
+    await vi.advanceTimersByTimeAsync(3_599_999);
+    using warmCall = getParliamentHttp().beginCall(createMockContext());
+    const warm = await getInterestsService().registers(warmCall);
+    expect(warm.items[0]!.id).toBe('773');
+    expect(warm.sources[0].url).toContain('/api/v1/Registers?Skip=0&Take=100');
+    expect(requests).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    using expiredCall = getParliamentHttp().beginCall(createMockContext());
+    await getInterestsService().registers(expiredCall);
+    expect(requests).toHaveLength(2);
+  });
+
+  it.each([
+    ['stopped early', 1, 2, []],
+    ['duplicate ID', 1, 2, [register()]],
+    ['changed total', 1, 1, []],
+    ['wrong offset', 0, 2, [register(511)]],
+  ])('never caches a register directory that %s', async (_reason, skip, totalResults, items) => {
+    let broken = true;
+    const { requests } = installInterests((url) =>
+      url.searchParams.get('Skip') === '0'
+        ? { skip: 0, take: 1, totalResults: 2, items: [register()] }
+        : broken
+          ? { skip, take: 1, totalResults, items }
+          : { skip: 1, take: 1, totalResults: 2, items: [register(511, '2024-08-04')] },
+    );
+    using brokenCall = getParliamentHttp().beginCall(createMockContext());
+    await expect(getInterestsService().registers(brokenCall)).rejects.toMatchObject({
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      data: { reason: 'upstream_contract_mismatch' },
+    });
+    broken = false;
+    using cleanCall = getParliamentHttp().beginCall(createMockContext());
+    expect((await getInterestsService().registers(cleanCall)).items.map((item) => item.id)).toEqual(
+      ['773', '511'],
+    );
+    expect(requests.map((url) => url.searchParams.get('Skip'))).toEqual(['0', '1', '0', '1']);
+  });
+
+  it('does not cache a register directory aborted on its last page', async () => {
+    const finalPageStarted = Promise.withResolvers<void>();
+    let abortFinalPage = true;
+    const { requests } = installInterests((url, signal) => {
+      if (url.searchParams.get('Skip') === '0')
+        return { skip: 0, take: 1, totalResults: 2, items: [register()] };
+      if (!abortFinalPage) return { skip: 1, take: 1, totalResults: 2, items: [register(511)] };
+      finalPageStarted.resolve();
+      return new Promise<Response>((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      );
+    });
+    const controller = new AbortController();
+    using abortedCall = getParliamentHttp().beginCall(
+      createMockContext({ signal: controller.signal }),
+    );
+    const attempted = getInterestsService().registers(abortedCall);
+    await finalPageStarted.promise;
+    const reason = new DOMException('Cancelled directory request', 'AbortError');
+    controller.abort(reason);
+    await expect(attempted).rejects.toBe(reason);
+    abortFinalPage = false;
+    using freshCall = getParliamentHttp().beginCall(createMockContext());
+    expect((await getInterestsService().registers(freshCall)).items).toHaveLength(2);
+    expect(requests.map((url) => url.searchParams.get('Skip'))).toEqual(['0', '1', '0', '1']);
+  });
+
+  it.each([
+    [() => register(511), 'upstream_contract_mismatch'],
+    [() => Response.json('Access denied', { status: 403 }), 'http_forbidden'],
+  ])('propagates unexpected edition verification failures', async (detail, reason) => {
+    installInterests((url) =>
+      url.pathname === '/api/v1/Registers/773' ? detail() : interestsPage([], 0),
+    );
+    using call = getParliamentHttp().beginCall(createMockContext());
+    await expect(
+      getInterestsService().search(call, { registerId: '773' }, 0, 20),
+    ).rejects.toMatchObject({
+      data: { reason },
+    });
+  });
+
   it('throws before initInterests is called', () => {
     expect(() => getInterestsService()).toThrow(/initInterests/);
   });
@@ -63,7 +158,7 @@ describe('InterestsService', () => {
     expect(first.sources).toHaveLength(1);
     expect(first.sources[0].api).toBe('interests');
 
-    // Cache hit within 1 hour makes no upstream call and returns shallow-copied arrays.
+    // Cache hit within 1 hour makes no upstream call and returns isolated data.
     await vi.advanceTimersByTimeAsync(59 * 60 * 1000);
     first.items.pop();
     first.sources.push(first.sources[0]);

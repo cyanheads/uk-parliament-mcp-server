@@ -45,6 +45,7 @@ const TopicSchema = z.enum([
   'answering_bodies',
   'publication_types',
   'interest_categories',
+  'registers',
 ]);
 const IdentifiersSchema = z.object({
   namespaces: z
@@ -194,6 +195,12 @@ const identifiers: z.infer<typeof IdentifiersSchema> = {
       distinction:
         'Commons Register of Interests category filter for ukparl_search_interests; distinct from committee and bill categories.',
     },
+    {
+      namespace: 'registerId',
+      format: 'Positive int32 decimal string.',
+      discovery: 'ukparl_lookup_reference topic=registers',
+      distinction: 'Published Commons edition selected by ukparl_search_interests.',
+    },
   ],
   modes: [
     {
@@ -271,6 +278,8 @@ const ReferenceSchema = z
     ...AnsweringBodySchema.shape,
     id: z.string().describe('Reference decimal identifier within the selected topic.'),
     number: z.string().nullish().describe('Code of conduct category number when supplied.'),
+    publishedDate: z.string().optional().describe('Edition publication date (YYYY-MM-DD).'),
+    type: z.literal('Commons').optional().describe('Type of published register edition.'),
     parentCategoryIds: z
       .array(z.string())
       .nullish()
@@ -282,7 +291,7 @@ const ReferenceSchema = z
     house: z.string().nullish().describe('Source House label, or selected active-party House.'),
     links: z.array(MemberLinkSchema).nullish().describe('Published party wrapper relationships.'),
   })
-  .describe('Complete typed metadata from the selected named reference directory.');
+  .describe('Complete typed metadata from the selected reference directory.');
 
 /** Resolve complete live reference sets or static identifier and coverage guides. */
 export const ukparlLookupReference = tool('ukparl_lookup_reference', {
@@ -293,7 +302,7 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
     topic: TopicSchema.describe('Reference topic or static identifier/coverage guide.'),
     house: optionalText(HouseSchema).describe('Commons or Lords; required for active parties.'),
     nameContains: optionalText(z.string().trim().min(1)).describe(
-      'Case-insensitive AND tokens over the complete named reference set.',
+      'Case-insensitive AND tokens over the complete named reference set. Unsupported for registers.',
     ),
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque collection cursor; repeat the same normalized filters.',
@@ -317,7 +326,7 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
     items: z
       .array(ReferenceSchema.describe('One complete typed reference row.'))
       .optional()
-      .describe('Complete named reference rows in the selected page.'),
+      .describe('Complete reference rows on the selected page.'),
     page: PageSchema.optional().describe('Whole reference-row pagination.'),
     sources: z
       .array(SourceSchema.describe('One official reference request provenance record.'))
@@ -382,7 +391,7 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
     {
       reason: 'invalid_mode_arguments',
       code: JsonRpcErrorCode.InvalidParams,
-      when: 'A static topic has live filters, parties lacks House, or another topic has House.',
+      when: 'A static topic has live filters, parties lacks House, another topic has House, or registers has nameContains.',
       recovery:
         'Call ukparl_lookup_reference with topic=identifiers, then repeat this tool with the fields required by its selected mode.',
     },
@@ -545,7 +554,13 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
         'invalid_mode_arguments',
         `topic=${input.topic} does not accept house; remove house or use topic=parties for active parties by House.`,
       );
-    const nameContains = input.nameContains?.toLowerCase().split(/\s+/).sort().join(' ');
+    if (input.topic === 'registers' && input.nameContains !== undefined)
+      throw ctx.fail(
+        'invalid_mode_arguments',
+        'topic=registers does not accept nameContains; omit it to list editions by publication date.',
+      );
+    const tokens = input.nameContains?.toLowerCase().split(/\s+/).sort();
+    const nameContains = tokens?.join(' ');
     const applied = {
       topic: input.topic,
       ...(input.house ? { house: input.house } : {}),
@@ -629,6 +644,11 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
       sources = result.sources;
       notice +=
         ' Register of Interests categories cover House of Commons only (for House of Lords interests, call ukparl_get_member with section=interests and house=lords).';
+    } else if (input.topic === 'registers') {
+      const result = await getInterestsService().registers(call);
+      items = result.items;
+      sources = result.sources;
+      notice += ' Commons register editions are ordered newest first.';
     } else {
       const result =
         input.topic === 'departments'
@@ -643,13 +663,17 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
       }));
       sources = [result.source];
     }
-    const tokens = nameContains?.split(' ') ?? [];
-    const filtered = items.filter((item) =>
-      tokens.every((token) => item.name?.toLowerCase().includes(token)),
-    );
+    const filtered = tokens
+      ? items.filter((item) => {
+          const name = item.name?.toLowerCase();
+          return name !== undefined && tokens.every((token) => name.includes(token));
+        })
+      : items;
     if (filtered.length === 0)
       notice +=
-        ' No matches. Repeat ukparl_lookup_reference with the same topic and no nameContains filter.';
+        input.topic === 'registers'
+          ? ' The official directory returned no Commons register editions.'
+          : ' No matches. Repeat ukparl_lookup_reference with the same topic and no nameContains filter.';
     const records = filtered.slice(cursor.offset, cursor.offset + limit);
     const collection = collectionOf(records, (shown) => ({
       topic: input.topic,

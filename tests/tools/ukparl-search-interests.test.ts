@@ -27,6 +27,7 @@ import {
   interestsPage,
   nullRegistrationInterest,
   propertyInterest,
+  register,
   visitInterest,
 } from '../services/interests/interests-fixtures.js';
 import { renderedPayload, text } from './rendered-payload.js';
@@ -77,6 +78,93 @@ afterEach(() => {
 });
 
 describe('ukparl_search_interests', () => {
+  it('passes the canonical edition ID, preserves provenance and binds the collection cursor', async () => {
+    const { requests } = installInterests(
+      paged([donationInterest(12800), donationInterest(12799)]),
+    );
+    const result = await run({ registerId: '0773', limit: 1 });
+    const first = output(result);
+    expect(result.structuredContent).toMatchObject({
+      applied: { snapshot: 'register_edition', registerId: '773' },
+      filters: { registerId: '773' },
+      items: [{ interestId: '12800' }],
+      page: { returned: 1, total: 2, hasMore: true },
+    });
+    expect(first.source?.url).toContain('RegisterId=773');
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Interests']);
+    expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+    expect(text(result)).toContain('House of Commons only');
+    const cursor = first.page?.nextCursor;
+    expect(cursor).toBeDefined();
+    for (const registerId of [undefined, '511']) {
+      expectFailure(await run({ registerId, cursor }), 'invalid_cursor', 'same filters');
+    }
+    expect(requests).toHaveLength(1);
+    const continuation = output(await run({ registerId: '773', cursor }));
+    expect(continuation.items?.map((item) => item.interestId)).toEqual(['12799']);
+    expect(requests.map((url) => url.searchParams.get('RegisterId'))).toEqual(['773', '773']);
+  });
+
+  it('distinguishes an unknown edition from an empty result for a known edition on both surfaces', async () => {
+    const { requests } = installInterests((url) => {
+      if (url.pathname === '/api/v1/Registers/2000000000')
+        return Response.json('Register was not found', { status: 404 });
+      if (url.pathname === '/api/v1/Registers/773') return register();
+      return interestsPage([], 0);
+    });
+    const empty = await run({ registerId: '773', categoryId: '99999' });
+    expect(output(empty)).toMatchObject({ items: [], page: { total: 0, hasMore: false } });
+    expect(renderedPayload(text(empty))).toEqual(empty.structuredContent);
+    expect(text(empty)).toContain('topic=interest_categories');
+    const unknown = await run({ registerId: '2000000000' });
+    expectFailure(unknown, 'unknown_reference_id', '2000000000', 'topic=registers');
+    expect(unknown.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: { recovery: { hint: expect.stringContaining('topic=registers') } },
+      },
+    });
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/v1/Interests',
+      '/api/v1/Registers/773',
+      '/api/v1/Interests',
+      '/api/v1/Registers/2000000000',
+    ]);
+  });
+
+  it('preserves explicit-edition offset past the end without probing existence', async () => {
+    const { requests } = installInterests((url) =>
+      interestsPage([], 2, Number(url.searchParams.get('Skip'))),
+    );
+    const cursor = advanceCollectionCursor(
+      readCollectionCursor(undefined, {
+        source: 'interests',
+        selector: 'search',
+        filters: { registerId: '773' },
+        nativePageSize: 20,
+      }),
+      25,
+    );
+    const result = await run({ registerId: '773', cursor, limit: 100 });
+    expect(output(result)).toMatchObject({ items: [], page: { total: 2, hasMore: false } });
+    expect(result.structuredContent).toMatchObject({ cap: 20, requestedLimit: 100 });
+    expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Interests']);
+    expect(requests[0]!.searchParams.get('Take')).toBe('20');
+  });
+
+  it('rejects malformed edition IDs before reaching the Interests API', async () => {
+    const { requests } = installInterests(() => interestsPage([], 0));
+    for (const registerId of ['-1', '0', '2147483648', '773.5']) {
+      const result = await run({ registerId });
+      expect(result.structuredContent).toMatchObject({
+        error: { code: JsonRpcErrorCode.InvalidParams, data: { reason: 'invalid_arguments' } },
+      });
+      expect(text(result)).toContain('registerId');
+    }
+    expect(requests).toHaveLength(0);
+  });
+
   it('maps every search filter to the allowlisted upstream query and echoes scope on both surfaces', async () => {
     const { requests } = installInterests(() => interestsPage([donationInterest()], 1));
     const result = await run({
@@ -103,6 +191,7 @@ describe('ukparl_search_interests', () => {
       ['Take', '5'],
     ]);
     expect(requests[0]!.searchParams.has('ExpandChildInterests')).toBe(false);
+    expect(requests[0]!.searchParams.has('RegisterId')).toBe(false);
     const filters = {
       categoryId: '3',
       memberId: '5176',
@@ -127,6 +216,9 @@ describe('ukparl_search_interests', () => {
       cap: 20,
     });
     expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+    expect((result.structuredContent as { applied: object }).applied).not.toHaveProperty(
+      'registerId',
+    );
     for (const term of [
       'House of Commons only',
       'ukparl_get_member',
@@ -358,10 +450,18 @@ describe('ukparl_search_interests', () => {
   it('reconstructs an oversized interest record through bounded contentCursor pages and detects source_changed', async () => {
     let summary = 'Oversized donation description 文🏛️ "quote" ``` '.repeat(700);
     installInterests(() => interestsPage([donationInterest(17617, summary)], 1));
-    const input = { categoryId: '3', limit: 1 };
+    const input = { categoryId: '3', registerId: '773', limit: 1 };
     const root = output(await run(input));
     expect(root.delivery).toBe('outline');
     expect(root.identity).toEqual({ interestId: '17617' });
+    for (const registerId of [undefined, '511']) {
+      const rebound = await run({
+        ...input,
+        registerId,
+        contentCursor: root.contentPage!.entries![0]!.contentCursor,
+      });
+      expectFailure(rebound, 'invalid_cursor', 'same filters');
+    }
 
     async function retrieve(contentCursor: string): Promise<unknown> {
       let next: string | undefined = contentCursor;

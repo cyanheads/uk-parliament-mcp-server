@@ -666,6 +666,11 @@ export function parentEmploymentInterest(id = 17633) {
   };
 }
 
+/** Observed Commons edition shape with official publication date. */
+export function register(id = 773, publishedDate = '2025-07-14') {
+  return { id, publishedDate, type: 'Commons' };
+}
+
 /** Official `/api/v1/Interests` search envelope. */
 export function interestsPage(
   items: unknown[] | null,

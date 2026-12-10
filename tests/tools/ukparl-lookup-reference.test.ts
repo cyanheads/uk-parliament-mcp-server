@@ -21,7 +21,7 @@ import {
   initParliamentHttp,
 } from '@/services/parliament-http/parliament-http-service.js';
 import { LICENCE_NOTICE, LICENCE_URL } from '@/services/parliament-http/parliament-models.js';
-import { categoriesPage } from '../services/interests/interests-fixtures.js';
+import { categoriesPage, register } from '../services/interests/interests-fixtures.js';
 import { renderedPayload, text } from './rendered-payload.js';
 
 function installReference(route: (url: URL) => unknown | Response) {
@@ -47,6 +47,68 @@ afterEach(() => {
   disposeMembers();
   disposeParliamentHttp();
   vi.useRealTimers();
+});
+
+describe('ukparl_lookup_reference register editions', () => {
+  it('reports an empty edition directory without asking the caller to remove a name filter', async () => {
+    const requests = installReference(() => ({ skip: 0, take: 100, totalResults: 0, items: [] }));
+    const result = await runToolContract(ukparlLookupReference, { topic: 'registers' });
+    expect(result.structuredContent).toMatchObject({
+      items: [],
+      page: { returned: 0, total: 0, hasMore: false },
+      notice: expect.stringContaining('no Commons register editions'),
+    });
+    expect(renderedPayload(text(result))).toEqual(result.structuredContent);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('sorts the complete directory before local paging and preserves page provenance', async () => {
+    const requests = installReference((url) => {
+      const skip = Number(url.searchParams.get('Skip'));
+      return {
+        skip,
+        take: 2,
+        totalResults: 4,
+        items:
+          skip === 0
+            ? [register(511, '2024-08-04'), register(773)]
+            : [register(829, '2026-11-27'), register(832, '2026-12-07')],
+      };
+    });
+    const conflict = await runToolContract(ukparlLookupReference, {
+      topic: 'registers',
+      nameContains: 'Commons',
+    });
+    expect(conflict.structuredContent).toMatchObject({
+      error: { data: { reason: 'invalid_mode_arguments' } },
+    });
+    expect(text(conflict)).toContain('nameContains');
+    expect(requests).toHaveLength(0);
+    const first = await runToolContract(ukparlLookupReference, { topic: 'registers', limit: 2 });
+    const firstPage = ukparlLookupReference.output.parse(first.structuredContent);
+    expect(firstPage.items).toEqual([
+      { id: '832', publishedDate: '2026-12-07', type: 'Commons' },
+      { id: '829', publishedDate: '2026-11-27', type: 'Commons' },
+    ]);
+    expect(firstPage.page).toMatchObject({ returned: 2, total: 4, hasMore: true });
+    expect(
+      firstPage.sources?.map((source) => new URL(source.url).searchParams.get('Skip')),
+    ).toEqual(['0', '2']);
+    expect(renderedPayload(text(first))).toEqual(first.structuredContent);
+    const next = await runToolContract(ukparlLookupReference, {
+      topic: 'registers',
+      cursor: firstPage.page?.nextCursor,
+      limit: 30,
+    });
+    expect(next.structuredContent).toMatchObject({
+      items: [{ id: '773' }, { id: '511' }],
+      page: { returned: 2, total: 4, hasMore: false },
+      requestedLimit: 30,
+      applied: { limit: 20 },
+    });
+    expect(renderedPayload(text(next))).toEqual(next.structuredContent);
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Registers', '/api/v1/Registers']);
+  });
 });
 
 describe('ukparl_lookup_reference static guides', () => {
