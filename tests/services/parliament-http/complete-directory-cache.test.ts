@@ -30,6 +30,34 @@ describe('CompleteDirectoryCache', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it('peeks a warm cloned entry without triggering a load and returns undefined once expired', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+    const cache = new CompleteDirectoryCache<string, { id: string }>();
+    expect(cache.peek('registers')).toBeUndefined();
+    await cache.read('registers', new AbortController().signal, async () => ({ id: '832' }));
+    const peeked = cache.peek('registers');
+    expect(peeked).toEqual({ id: '832' });
+    if (peeked) peeked.id = 'mutated';
+    expect(cache.peek('registers')).toEqual({ id: '832' });
+    now.mockReturnValue(3_600_000);
+    expect(cache.peek('registers')).toBeUndefined();
+  });
+
+  it('evicts expired entries on peek and sweeps expired keys on subsequent writes', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+    const cache = new CompleteDirectoryCache<string, number>();
+    const signal = new AbortController().signal;
+    await cache.read('a', signal, async () => 1);
+    await cache.read('b', signal, async () => 2);
+    await cache.read('c', signal, async () => 3);
+    now.mockReturnValue(3_600_000);
+    expect(cache.peek('a')).toBeUndefined();
+    const internal = (cache as unknown as { entries: Map<string, unknown> }).entries;
+    expect(internal.has('a')).toBe(false);
+    await cache.read('d', signal, async () => 4);
+    expect([...internal.keys()]).toEqual(['d']);
+  });
+
   it('keeps independent fills and prevents an older read from replacing a newer successful result', async () => {
     const cache = new CompleteDirectoryCache<string, number>();
     const firstSignal = new AbortController().signal;

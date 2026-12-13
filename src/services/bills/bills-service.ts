@@ -5,6 +5,7 @@
 import { z } from '@cyanheads/mcp-ts-core';
 import { invalidParams } from '@cyanheads/mcp-ts-core/errors';
 import { CompleteDirectoryCache } from '../parliament-http/complete-directory-cache.js';
+import { readPagedDirectory } from '../parliament-http/paged-directory.js';
 import { pageFor, readCollectionCursor } from '../parliament-http/parliament-cursors.js';
 import { collectionOf } from '../parliament-http/parliament-delivery.js';
 import {
@@ -63,6 +64,10 @@ export interface BillsReferenceSet {
   sources: [Source, ...Source[]];
 }
 type BillsReferenceTopic = 'bill_stages' | 'bill_types';
+const BillsReferencePageSchema = billsPage(RawBills.reference).transform((page) => ({
+  ...page,
+  items: page.items ?? [],
+}));
 /** Only an HTTPS legislation.gov.uk URL establishes a statute handoff. */
 function isLegislationUrl(value: string): boolean {
   const url = URL.parse(value);
@@ -71,6 +76,39 @@ function isLegislationUrl(value: string): boolean {
     (url.hostname === 'legislation.gov.uk' || url.hostname.endsWith('.legislation.gov.uk'))
   );
 }
+/** Validate section/selector combinations before limit clamping or network I/O. */
+export function validateGetBillInput(input: GetBillInput): void {
+  const section = input.section;
+  const collection = ['stages', 'publications', 'amendments', 'motions'].includes(section);
+  const needsStage = ['stage', 'amendments', 'amendment', 'motions', 'motion'].includes(section);
+  const needsItem = section === 'amendment' || section === 'motion';
+  const conflicts: string[] = [];
+  if (needsStage !== Boolean(input.billStageId))
+    conflicts.push(
+      needsStage
+        ? `section=${section} requires billStageId; retrieve it with section=stages.`
+        : `billStageId is unsupported for section=${section}; omit billStageId or select stage, amendments, amendment, motions or motion.`,
+    );
+  if (needsItem !== Boolean(input.itemId))
+    conflicts.push(
+      needsItem
+        ? `section=${section} requires itemId; retrieve it with section=${section === 'amendment' ? 'amendments' : 'motions'}.`
+        : `itemId is unsupported for section=${section}; omit itemId or select amendment or motion.`,
+    );
+  for (const field of ['cursor', 'limit'] as const)
+    if (!collection && input[field] !== undefined)
+      conflicts.push(
+        `${field} is unsupported for section=${section}; omit ${field} or select stages, publications, amendments or motions.`,
+      );
+  for (const field of ['amendmentNumber', 'decision', 'memberId'] as const)
+    if (section !== 'amendments' && input[field] !== undefined)
+      conflicts.push(
+        `${field} is unsupported for section=${section}; omit ${field} or select amendments.`,
+      );
+  if (conflicts.length)
+    throw invalidParams(conflicts.join(' '), { reason: 'invalid_mode_arguments' });
+}
+
 /** Read selected Bills branches using one caller-owned transport deadline. */
 export class BillsService {
   private readonly http: ParliamentHttpService;
@@ -101,32 +139,20 @@ export class BillsService {
     call: ParliamentCall,
   ): Promise<BillsReferenceSet> {
     const path = topic === 'bill_stages' ? '/api/v1/Stages' : '/api/v1/BillTypes';
-    const page = (skip: number) =>
-      this.http.get(call, 'bills', path, billsPage(RawBills.reference), { Skip: skip, Take: 100 }, [
-        'Skip',
-        'Take',
-      ]);
-    const items: BillsReferenceSet['items'] = [];
-    const ids = new Set<string>();
-    let response = await page(0);
-    const total = response.data.totalResults;
-    const sources: BillsReferenceSet['sources'] = [response.source];
-    while (true) {
-      const rows = response.data.items ?? [];
-      if (response.data.totalResults !== total || items.length + rows.length > total)
-        throw contractMismatch('Bills reference pages disagreed with their advertised total.');
-      if (!rows.length && items.length < total)
-        throw contractMismatch('Bills reference pagination ended before its advertised total.');
-      for (const row of rows) {
-        const item = Bills.reference.parse(normalizeBillValue(row));
-        if (ids.has(item.id)) throw contractMismatch('Bills reference pages repeated an ID.');
-        ids.add(item.id);
-        items.push(item);
-      }
-      if (items.length === total) return { items, sources };
-      response = await page(items.length);
-      sources.push(response.source);
-    }
+    const { items, sources } = await readPagedDirectory({
+      http: this.http,
+      call,
+      api: 'bills',
+      path,
+      schema: BillsReferencePageSchema,
+      take: 100,
+      idOf: (row) => row.id,
+      label: 'Bills reference',
+    });
+    return {
+      items: items.map((row) => Bills.reference.parse(normalizeBillValue(row))),
+      sources,
+    };
   }
 
   /** Search summaries without detail fan-out; reject unsupported stage/type IDs first. */
@@ -219,35 +245,9 @@ export class BillsService {
 
   /** Retrieve only the selected section; publications are paged locally after complete validation. */
   async get(input: GetBillInput, call: ParliamentCall) {
+    validateGetBillInput(input);
     const section = input.section;
     const collection = ['stages', 'publications', 'amendments', 'motions'].includes(section);
-    const needsStage = ['stage', 'amendments', 'amendment', 'motions', 'motion'].includes(section);
-    const needsItem = section === 'amendment' || section === 'motion';
-    const conflicts: string[] = [];
-    if (needsStage !== Boolean(input.billStageId))
-      conflicts.push(
-        needsStage
-          ? `section=${section} requires billStageId; retrieve it with section=stages.`
-          : `billStageId is unsupported for section=${section}; omit billStageId or select stage, amendments, amendment, motions or motion.`,
-      );
-    if (needsItem !== Boolean(input.itemId))
-      conflicts.push(
-        needsItem
-          ? `section=${section} requires itemId; retrieve it with section=${section === 'amendment' ? 'amendments' : 'motions'}.`
-          : `itemId is unsupported for section=${section}; omit itemId or select amendment or motion.`,
-      );
-    for (const field of ['cursor', 'limit'] as const)
-      if (!collection && input[field] !== undefined)
-        conflicts.push(
-          `${field} is unsupported for section=${section}; omit ${field} or select stages, publications, amendments or motions.`,
-        );
-    for (const field of ['amendmentNumber', 'decision', 'memberId'] as const)
-      if (section !== 'amendments' && input[field] !== undefined)
-        conflicts.push(
-          `${field} is unsupported for section=${section}; omit ${field} or select amendments.`,
-        );
-    if (conflicts.length)
-      throw invalidParams(conflicts.join(' '), { reason: 'invalid_mode_arguments' });
     const limit = input.limit ?? 20;
     const filters = {
       billId: input.billId,

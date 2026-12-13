@@ -10,6 +10,17 @@ export class CompleteDirectoryCache<Key, Value> {
   private readonly entries = new Map<Key, { value: Value; expiresAt: number; read: number }>();
   private readSequence = 0;
 
+  /** Return a cloned non-expired cached entry without triggering a load, or undefined if absent/expired. */
+  peek(key: Key): Value | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    if (entry.expiresAt <= Date.now()) {
+      this.entries.delete(key);
+      return undefined;
+    }
+    return structuredClone(entry.value);
+  }
+
   /** A rejected warm entry triggers one fresh read, whose result is returned even if it also misses. */
   async read(
     key: Key,
@@ -25,10 +36,14 @@ export class CompleteDirectoryCache<Key, Value> {
     const read = ++this.readSequence;
     const value = await load();
     signal.throwIfAborted();
+    const now = Date.now();
+    for (const [existingKey, existing] of this.entries) {
+      if (existing.expiresAt <= now) this.entries.delete(existingKey);
+    }
     const current = this.entries.get(key);
     // A slow read cannot replace a directory from a newer successful read.
     if (!current || current.read < read) {
-      this.entries.set(key, { value, expiresAt: Date.now() + DIRECTORY_TTL_MS, read });
+      this.entries.set(key, { value, expiresAt: now + DIRECTORY_TTL_MS, read });
     }
     return structuredClone(value);
   }

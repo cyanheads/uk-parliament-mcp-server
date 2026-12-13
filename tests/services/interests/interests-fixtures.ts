@@ -666,9 +666,132 @@ export function parentEmploymentInterest(id = 17633) {
   };
 }
 
-/** Observed Commons edition shape with official publication date. */
+/** Observed Commons edition shape with official publication date (omitted links). */
 export function register(id = 773, publishedDate = '2025-07-14') {
   return { id, publishedDate, type: 'Commons' };
+}
+
+/** Live-captured Commons edition shape with official self, CSV, and document links (`register-832.json`, edition `729`). */
+export function registerWithLinks(
+  id = 832,
+  publishedDate = '2026-12-07',
+  includeUpdatesDoc = true,
+) {
+  return {
+    id,
+    publishedDate,
+    type: 'Commons',
+    links: [
+      {
+        rel: 'self',
+        href: `https://interests-api.parliament.uk/api/v1/Registers/${id}`,
+        method: 'GET',
+      },
+      {
+        rel: 'csv',
+        href: `https://interests-api.parliament.uk/api/v1/Interests/csv?registerId=${id}`,
+        method: 'GET',
+      },
+      {
+        rel: 'registerDocument',
+        href: `https://interests-api.parliament.uk/api/v1/Registers/${id}/document`,
+        method: 'GET',
+      },
+      ...(includeUpdatesDoc
+        ? [
+            {
+              rel: 'registerUpdatesDocument',
+              href: `https://interests-api.parliament.uk/api/v1/Registers/${id}/document?type=Updated`,
+              method: 'GET',
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+/** Official `/api/v1/Registers` paged envelope (`registers-take1.json`, `registers-page1.json`). */
+export function registersPage(
+  items: unknown[] | null = [registerWithLinks()],
+  totalResults = items?.length ?? 0,
+  skip = 0,
+  take = 100,
+) {
+  return {
+    links: [
+      {
+        rel: 'self',
+        href: `https://interests-api.parliament.uk/api/v1/Registers?Type=Commons&Skip=${skip}&Take=${take}`,
+        method: 'GET',
+      },
+    ],
+    skip,
+    take,
+    totalResults,
+    items,
+  };
+}
+
+/** Live-captured category 3 donation updated after publication (`interests-upd-nov.json`, item 17336). */
+export function updatedDonationInterest(id = 17336) {
+  return {
+    id,
+    summary: 'Coforge UK Limited - £1,950.00',
+    parentInterestId: null,
+    registrationDate: '2026-10-26',
+    publishedDate: '2026-10-26',
+    updatedDates: ['2026-11-11'],
+    category: {
+      id: 3,
+      number: '2',
+      name: 'Donations and other support (including loans) for activities as an MP',
+      parentCategoryIds: [],
+      type: 'Commons',
+      links: [
+        {
+          rel: 'self',
+          href: 'https://interests-api.parliament.uk/api/v1/Categories/3',
+          method: 'GET',
+        },
+      ],
+    },
+    member: {
+      id: 5041,
+      nameDisplayAs: 'Shaun Davies',
+      nameListAs: 'Davies, Shaun',
+      house: 'Commons',
+      memberFrom: 'Telford',
+      party: 'Labour',
+      links: [
+        { rel: 'self', href: 'https://members-api.parliament.uk/api/Members/5041', method: 'GET' },
+      ],
+    },
+    fields: [
+      {
+        name: 'Value',
+        description: 'Value of the benefit',
+        type: 'Decimal',
+        typeInfo: { currencyCode: 'GBP' },
+        value: '1950.00',
+      },
+      {
+        name: 'DonorName',
+        description: 'Name of the donor',
+        type: 'String',
+        typeInfo: null,
+        value: 'Coforge UK Limited',
+      },
+    ],
+    links: [
+      {
+        rel: 'self',
+        href: `https://interests-api.parliament.uk/api/v1/Interests/${id}`,
+        method: 'GET',
+      },
+    ],
+    rectified: false,
+    rectifiedDetails: null,
+  };
 }
 
 /** Official `/api/v1/Interests` search envelope. */

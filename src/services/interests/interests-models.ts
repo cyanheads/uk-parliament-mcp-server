@@ -71,20 +71,35 @@ export const RawCategoriesPageSchema = z.object({
   skip: z.number().int().nonnegative(),
   take: z.number().int().nonnegative(),
   totalResults: z.number().int().nonnegative(),
-  items: z.array(RawInterestCategorySchema).nullable(),
+  items: z
+    .array(RawInterestCategorySchema)
+    .nullable()
+    .transform((items) => items ?? []),
 });
+
+/** Published register edition link matching OpenAPI `Link` / `MemberLinkSchema`. */
+const RawRegisterLinkSchema = z.object({
+  rel: z.string().nullish(),
+  href: z.string().nullish(),
+  method: z.string().nullish(),
+});
+export type RegisterLink = z.output<typeof RawRegisterLinkSchema>;
 
 /** Edition metadata from the Commons register directory or singular edition route. */
 export const RawRegisterSchema = z.object({
   id: z.int32().positive(),
   publishedDate: z.iso.date(),
   type: z.literal('Commons'),
+  links: z.array(RawRegisterLinkSchema).nullish(),
 });
 export type RawRegister = z.output<typeof RawRegisterSchema>;
 
 /** Paginated edition directory from `GET /api/v1/Registers`. */
 export const RawRegistersPageSchema = RawCategoriesPageSchema.extend({
-  items: z.array(RawRegisterSchema).nullable(),
+  items: z
+    .array(RawRegisterSchema)
+    .nullable()
+    .transform((items) => items ?? []),
 });
 
 /** Paginated interests search result from `GET /api/v1/Interests`. */
@@ -194,6 +209,31 @@ export const InterestRecordSchema = z
   .describe('One complete Commons Register of Interests record.')
   .meta({ id: 'InterestRecord' });
 export type InterestRecord = z.infer<typeof InterestRecordSchema>;
+
+/** Normalized register edition row for `ukparl_lookup_reference` `topic=registers`. */
+export interface InterestsRegisterReference {
+  id: string;
+  links?: RegisterLink[] | null;
+  publishedDate: string;
+  type: 'Commons';
+}
+
+/** Normalize one register edition row, stripping only `rel === 'self'` while preserving absent/null/empty links. */
+export function toRegisterReference({
+  id,
+  publishedDate,
+  type,
+  links,
+}: RawRegister): InterestsRegisterReference {
+  return {
+    id: String(id),
+    publishedDate,
+    type,
+    ...(links !== undefined
+      ? { links: links === null ? null : links.filter((link) => link.rel !== 'self') }
+      : {}),
+  };
+}
 
 /** Normalized category row for `ukparl_lookup_reference` `topic=interest_categories`. */
 export interface InterestCategoryReference {

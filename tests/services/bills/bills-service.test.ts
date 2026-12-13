@@ -212,6 +212,22 @@ describe('BillsService authoritative queries', () => {
     },
   );
 
+  it.each([
+    [
+      'totalResults drift between pages',
+      (url: URL) =>
+        url.searchParams.get('Skip') === '0' ? page([{ id: 7 }], 2) : page([{ id: 8 }], 3),
+    ],
+    ['overshoot past advertised total', () => page([{ id: 7 }, { id: 8 }], 1)],
+  ])('rejects Bills reference %s as upstream_contract_mismatch', async (_case, route) => {
+    installBills(route);
+    using call = getParliamentHttp().beginCall(createMockContext());
+    await expect(getBillsService().references('bill_stages', call)).rejects.toMatchObject({
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      data: { reason: 'upstream_contract_mismatch', retryable: false },
+    });
+  });
+
   it('advances by emitted rows and rejects changed filter bindings before search I/O', async () => {
     const requests = installBills((url) =>
       page([bill(Number(url.searchParams.get('Skip')) + 11)], 3),

@@ -25,6 +25,9 @@ import {
   parentEmploymentInterest,
   propertyInterest,
   register,
+  registersPage,
+  registerWithLinks,
+  updatedDonationInterest,
   visitInterest,
 } from './interests-fixtures.js';
 
@@ -58,6 +61,81 @@ describe('InterestsService', () => {
     using expiredCall = getParliamentHttp().beginCall(createMockContext());
     await getInterestsService().registers(expiredCall);
     expect(requests).toHaveLength(2);
+  });
+
+  it('preserves non-self register edition links (3-link, 2-link, empty, null, omitted) and strips only self', async () => {
+    installInterests(() =>
+      registersPage(
+        [
+          registerWithLinks(832, '2026-12-07', true),
+          registerWithLinks(729, '2024-08-04', false),
+          {
+            id: 700,
+            publishedDate: '2024-05-01',
+            type: 'Commons',
+            links: [
+              {
+                rel: 'self',
+                href: 'https://interests-api.parliament.uk/api/v1/Registers/700',
+                method: 'GET',
+              },
+            ],
+          },
+          { id: 600, publishedDate: '2024-04-01', type: 'Commons', links: [] },
+          { id: 550, publishedDate: '2024-03-25', type: 'Commons', links: null },
+          register(511, '2024-03-18'),
+        ],
+        6,
+      ),
+    );
+    using call = getParliamentHttp().beginCall(createMockContext());
+    const result = await getInterestsService().registers(call);
+    expect(result.items).toEqual([
+      {
+        id: '832',
+        publishedDate: '2026-12-07',
+        type: 'Commons',
+        links: [
+          {
+            rel: 'csv',
+            href: 'https://interests-api.parliament.uk/api/v1/Interests/csv?registerId=832',
+            method: 'GET',
+          },
+          {
+            rel: 'registerDocument',
+            href: 'https://interests-api.parliament.uk/api/v1/Registers/832/document',
+            method: 'GET',
+          },
+          {
+            rel: 'registerUpdatesDocument',
+            href: 'https://interests-api.parliament.uk/api/v1/Registers/832/document?type=Updated',
+            method: 'GET',
+          },
+        ],
+      },
+      {
+        id: '729',
+        publishedDate: '2024-08-04',
+        type: 'Commons',
+        links: [
+          {
+            rel: 'csv',
+            href: 'https://interests-api.parliament.uk/api/v1/Interests/csv?registerId=729',
+            method: 'GET',
+          },
+          {
+            rel: 'registerDocument',
+            href: 'https://interests-api.parliament.uk/api/v1/Registers/729/document',
+            method: 'GET',
+          },
+        ],
+      },
+      { id: '700', publishedDate: '2024-05-01', type: 'Commons', links: [] },
+      { id: '600', publishedDate: '2024-04-01', type: 'Commons', links: [] },
+      { id: '550', publishedDate: '2024-03-25', type: 'Commons', links: null },
+      { id: '511', publishedDate: '2024-03-18', type: 'Commons' },
+    ]);
+    expect(result.items[5]).not.toHaveProperty('links');
   });
 
   it.each([
@@ -313,7 +391,7 @@ describe('InterestsService', () => {
     }
   });
 
-  it('pages multi-page category responses and rejects truncated empty pages', async () => {
+  it('pages multi-page category responses and rejects truncated, drifting, overshooting, duplicate, or wrong-skip pages', async () => {
     const all = allCategories();
     const { requests } = installInterests((url) => {
       const skip = Number(url.searchParams.get('Skip'));
@@ -327,20 +405,49 @@ describe('InterestsService', () => {
     expect(result.sources).toHaveLength(2);
     expect(requests.map((url) => url.searchParams.get('Skip'))).toEqual(['0', '5']);
 
-    disposeInterests();
-    disposeParliamentHttp();
-    installInterests(() => categoriesPage([], 12, 0, 50));
-    using badCall = getParliamentHttp().beginCall(createMockContext());
-    await expect(getInterestsService().categories(badCall)).rejects.toMatchObject({
-      code: JsonRpcErrorCode.ServiceUnavailable,
-      data: { reason: 'upstream_contract_mismatch', retryable: false },
-    });
+    const invalidCases: [string, (url: URL) => unknown][] = [
+      ['early empty page', () => categoriesPage([], 12, 0, 50)],
+      [
+        'totalResults drift',
+        (url) =>
+          url.searchParams.get('Skip') === '0'
+            ? categoriesPage(all.slice(0, 2), 4, 0, 2)
+            : categoriesPage(all.slice(2, 4), 5, 2, 2),
+      ],
+      ['overshoot', () => categoriesPage(all.slice(0, 3), 2, 0, 50)],
+      [
+        'duplicate ID',
+        (url) =>
+          url.searchParams.get('Skip') === '0'
+            ? categoriesPage(all.slice(0, 1), 2, 0, 1)
+            : categoriesPage(all.slice(0, 1), 2, 1, 1),
+      ],
+      ['mismatched skip', () => categoriesPage(all, 12, 3, 50)],
+    ];
+    for (const [, route] of invalidCases) {
+      disposeInterests();
+      disposeParliamentHttp();
+      let broken = true;
+      installInterests((url) => (broken ? route(url) : categoriesPage()));
+      using badCall = getParliamentHttp().beginCall(createMockContext());
+      await expect(getInterestsService().categories(badCall)).rejects.toMatchObject({
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        data: { reason: 'upstream_contract_mismatch', retryable: false },
+      });
+      broken = false;
+      using recoveredCall = getParliamentHttp().beginCall(createMockContext());
+      expect((await getInterestsService().categories(recoveredCall)).items).toHaveLength(12);
+    }
   });
 
-  it('sends only allowlisted search query keys, never ExpandChildInterests, and clamps Take to 20', async () => {
-    const { requests } = installInterests(() => interestsPage([donationInterest()], 1));
+  it('sends only allowlisted search query keys (including RegisterId and UpdatedFrom/To when supplied), never ExpandChildInterests, and clamps Take to 20', async () => {
+    const { requests } = installInterests((url) =>
+      url.pathname === '/api/v1/Registers'
+        ? registersPage([registerWithLinks(832, '2026-12-07')], 56, 0, 1)
+        : interestsPage([donationInterest()], 1),
+    );
     using call = getParliamentHttp().beginCall(createMockContext());
-    await getInterestsService().search(
+    const result = await getInterestsService().search(
       call,
       {
         categoryId: '3',
@@ -353,13 +460,20 @@ describe('InterestsService', () => {
       10,
       50,
     );
-    expect(requests).toHaveLength(1);
-    const url = requests[0]!;
+    expect(result.register).toEqual({ id: '832', publishedDate: '2026-12-07' });
+    expect(requests).toHaveLength(2);
+    expect(requests[0]!.pathname).toBe('/api/v1/Registers');
+    expect([...requests[0]!.searchParams]).toEqual([
+      ['Skip', '0'],
+      ['Take', '1'],
+    ]);
+    const url = requests[1]!;
     expect(url.origin).toBe('https://interests-api.parliament.uk');
     expect(url.pathname).toBe('/api/v1/Interests');
     expect([...url.searchParams]).toEqual([
       ['CategoryId', '3'],
       ['MemberId', '5176'],
+      ['RegisterId', '832'],
       ['RegisteredFrom', '2024-07-04'],
       ['RegisteredTo', '2026-11-30'],
       ['PublishedFrom', '2024-07-04'],
@@ -368,25 +482,195 @@ describe('InterestsService', () => {
       ['Take', '20'],
     ]);
     expect(url.searchParams.has('ExpandChildInterests')).toBe(false);
-    expect(url.searchParams.has('RegisterId')).toBe(false);
     expect(url.searchParams.has('UpdatedFrom')).toBe(false);
+    expect(url.searchParams.has('UpdatedTo')).toBe(false);
     expect(url.searchParams.has('SortOrder')).toBe(false);
+
+    // Supplying updatedFrom/updatedTo with an explicit registerId forwards UpdatedFrom and UpdatedTo.
+    disposeInterests();
+    disposeParliamentHttp();
+    const { requests: updatedRequests } = installInterests((reqUrl) =>
+      reqUrl.pathname === '/api/v1/Registers/829'
+        ? registerWithLinks(829, '2026-11-23')
+        : interestsPage([updatedDonationInterest()], 16),
+    );
+    using updatedCall = getParliamentHttp().beginCall(createMockContext());
+    const updatedResult = await getInterestsService().search(
+      updatedCall,
+      {
+        registerId: '829',
+        memberId: '5041',
+        categoryId: '3',
+        publishedFrom: '2026-10-01',
+        publishedTo: '2026-10-31',
+        updatedFrom: '2026-11-01',
+        updatedTo: '2026-11-23',
+      },
+      0,
+      20,
+    );
+    expect(updatedResult.register).toEqual({ id: '829', publishedDate: '2026-11-23' });
+    expect(updatedResult.items[0]).toMatchObject({
+      interestId: '17336',
+      publishedDate: '2026-10-26',
+      updatedDates: ['2026-11-11'],
+    });
+    expect([...updatedRequests[1]!.searchParams]).toEqual([
+      ['CategoryId', '3'],
+      ['MemberId', '5041'],
+      ['RegisterId', '829'],
+      ['PublishedFrom', '2026-10-01'],
+      ['PublishedTo', '2026-10-31'],
+      ['UpdatedFrom', '2026-11-01'],
+      ['UpdatedTo', '2026-11-23'],
+      ['Skip', '0'],
+      ['Take', '20'],
+    ]);
+  });
+
+  it('resolves latest edition uncached, caches explicit editions for 1 hour, reuses warm register directory, and honors pinned editions', async () => {
+    vi.useFakeTimers();
+    let latest = registerWithLinks(832, '2026-12-07');
+    const { requests } = installInterests((url) => {
+      if (url.pathname === '/api/v1/Registers' && url.searchParams.get('Take') === '1') {
+        return registersPage([latest], 56, 0, 1);
+      }
+      if (url.pathname === '/api/v1/Registers') {
+        return registersPage([registerWithLinks(829, '2026-11-23')], 1, 0, 100);
+      }
+      if (url.pathname === '/api/v1/Registers/832') return registerWithLinks(832, '2026-12-07');
+      if (url.pathname === '/api/v1/Registers/833') return registerWithLinks(833, '2026-12-21');
+      if (url.pathname === '/api/v1/Registers/99999999')
+        return Response.json('Not found', { status: 404 });
+      return interestsPage([donationInterest()], 1);
+    });
+
+    // Fresh default search resolves latest uncached (2 requests); new edition is picked up immediately.
+    using call1 = getParliamentHttp().beginCall(createMockContext());
+    expect((await getInterestsService().search(call1, {}, 0, 2)).register).toEqual({
+      id: '832',
+      publishedDate: '2026-12-07',
+    });
+    latest = registerWithLinks(833, '2026-12-21');
+    using call2 = getParliamentHttp().beginCall(createMockContext());
+    expect((await getInterestsService().search(call2, {}, 0, 2)).register).toEqual({
+      id: '833',
+      publishedDate: '2026-12-21',
+    });
+    expect(requests.map((url) => `${url.pathname}${url.search}`)).toEqual([
+      '/api/v1/Registers?Skip=0&Take=1',
+      '/api/v1/Interests?RegisterId=832&Skip=0&Take=2',
+      '/api/v1/Registers?Skip=0&Take=1',
+      '/api/v1/Interests?RegisterId=833&Skip=0&Take=2',
+    ]);
+
+    // Pinned continuation makes 0 register requests and stays on edition 832.
+    requests.length = 0;
+    using call3 = getParliamentHttp().beginCall(createMockContext());
+    const pinned = await getInterestsService().search(call3, {}, 2, 2, {
+      id: '832',
+      publishedDate: '2026-12-07',
+    });
+    expect(pinned.register).toEqual({ id: '832', publishedDate: '2026-12-07' });
+    expect(requests.map((url) => `${url.pathname}${url.search}`)).toEqual([
+      '/api/v1/Interests?RegisterId=832&Skip=2&Take=2',
+    ]);
+
+    // Warm registerCache satisfies explicit registerId 829 with 0 register requests, while missing 833 falls through.
+    requests.length = 0;
+    using regDirCall = getParliamentHttp().beginCall(createMockContext());
+    await getInterestsService().registers(regDirCall);
+    requests.length = 0;
+    using warmDirCall = getParliamentHttp().beginCall(createMockContext());
+    expect(
+      (await getInterestsService().search(warmDirCall, { registerId: '829' }, 0, 2)).register,
+    ).toEqual({ id: '829', publishedDate: '2026-11-23' });
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Interests']);
+
+    // Missing from warm registerCache (newly published 833) falls through to GET /api/v1/Registers/833 and caches 1h.
+    requests.length = 0;
+    using coldExplicit = getParliamentHttp().beginCall(createMockContext());
+    expect(
+      (await getInterestsService().search(coldExplicit, { registerId: '833' }, 0, 2)).register,
+    ).toEqual({ id: '833', publishedDate: '2026-12-21' });
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/v1/Registers/833',
+      '/api/v1/Interests',
+    ]);
+
+    requests.length = 0;
+    await vi.advanceTimersByTimeAsync(3_599_999);
+    using warmExplicit = getParliamentHttp().beginCall(createMockContext());
+    expect(
+      (await getInterestsService().search(warmExplicit, { registerId: '833' }, 0, 2)).register,
+    ).toEqual({ id: '833', publishedDate: '2026-12-21' });
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Interests']);
+
+    // Already-aborted caller fails immediately even on warm editionCache hit.
+    const aborted = new AbortController();
+    aborted.abort(new DOMException('Cancelled', 'AbortError'));
+    using abortedCall = getParliamentHttp().beginCall(
+      createMockContext({ signal: aborted.signal }),
+    );
+    await expect(getInterestsService().registerEdition(abortedCall, '833')).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+
+    // After 1 hour, editionCache expires and re-fetches.
+    requests.length = 0;
+    await vi.advanceTimersByTimeAsync(1);
+    using expiredExplicit = getParliamentHttp().beginCall(createMockContext());
+    await getInterestsService().search(expiredExplicit, { registerId: '833' }, 0, 2);
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/v1/Registers/833',
+      '/api/v1/Interests',
+    ]);
+
+    // Unknown registerId fails pre-search in 1 request and is never cached.
+    requests.length = 0;
+    using unknownCall = getParliamentHttp().beginCall(createMockContext());
+    await expect(
+      getInterestsService().search(unknownCall, { registerId: '99999999' }, 0, 2),
+    ).rejects.toMatchObject({
+      code: JsonRpcErrorCode.InvalidParams,
+      data: { reason: 'unknown_reference_id' },
+    });
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Registers/99999999']);
+  });
+
+  it('rejects empty or mismatched latestRegister pages as upstream_contract_mismatch', async () => {
+    for (const page of [
+      registersPage([], 0, 0, 1),
+      registersPage([register(832), register(829)], 2, 0, 1),
+      registersPage([register(832)], 1, 1, 1),
+    ]) {
+      disposeInterests();
+      disposeParliamentHttp();
+      installInterests(() => page);
+      using call = getParliamentHttp().beginCall(createMockContext());
+      await expect(getInterestsService().latestRegister(call)).rejects.toMatchObject({
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        data: { reason: 'upstream_contract_mismatch', retryable: false },
+      });
+    }
   });
 
   it('normalizes decimal IDs, currencyCode, depth-2 values, Int/Boolean scalars, nullable registrationDate, and sparse items', async () => {
-    installInterests(() =>
-      interestsPage(
-        [
-          donationInterest(),
-          childPaymentInterest(),
-          visitInterest(),
-          propertyInterest(),
-          nullRegistrationInterest(),
-          parentEmploymentInterest(),
-          { id: 99999 },
-        ],
-        7,
-      ),
+    installInterests((url) =>
+      url.pathname === '/api/v1/Registers'
+        ? registersPage([registerWithLinks(832, '2026-12-07')], 56, 0, 1)
+        : interestsPage(
+            [
+              donationInterest(),
+              childPaymentInterest(),
+              visitInterest(),
+              propertyInterest(),
+              nullRegistrationInterest(),
+              parentEmploymentInterest(),
+              { id: 99999 },
+            ],
+            7,
+          ),
     );
     using call = getParliamentHttp().beginCall(createMockContext());
     const result = await getInterestsService().search(call, {}, 0, 10);
@@ -499,13 +783,17 @@ describe('InterestsService', () => {
   });
 
   it('handles empty/null items when totalResults is 0 and rejects contradictory pagination', async () => {
-    installInterests(() => interestsPage(null, 0));
+    const route = (body: unknown) => (url: URL) =>
+      url.pathname === '/api/v1/Registers'
+        ? registersPage([registerWithLinks(832, '2026-12-07')], 56, 0, 1)
+        : body;
+    installInterests(route(interestsPage(null, 0)));
     using call1 = getParliamentHttp().beginCall(createMockContext());
     expect((await getInterestsService().search(call1, {}, 0, 10)).items).toEqual([]);
 
     disposeInterests();
     disposeParliamentHttp();
-    installInterests(() => interestsPage([], 5));
+    installInterests(route(interestsPage([], 5)));
     using call2 = getParliamentHttp().beginCall(createMockContext());
     await expect(getInterestsService().search(call2, {}, 0, 10)).rejects.toMatchObject({
       code: JsonRpcErrorCode.ServiceUnavailable,
@@ -514,10 +802,12 @@ describe('InterestsService', () => {
 
     disposeInterests();
     disposeParliamentHttp();
-    installInterests(() =>
-      interestsPage(
-        Array.from({ length: 6 }, (_, index) => donationInterest(17000 + index)),
-        6,
+    installInterests(
+      route(
+        interestsPage(
+          Array.from({ length: 6 }, (_, index) => donationInterest(17000 + index)),
+          6,
+        ),
       ),
     );
     using call3 = getParliamentHttp().beginCall(createMockContext());
