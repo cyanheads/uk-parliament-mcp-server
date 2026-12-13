@@ -115,4 +115,109 @@ describe('QuestionsService', () => {
       sessionStatus: 'Any',
     });
   });
+
+  it('forwards correctedFrom and correctedTo as correctedWhenFrom and correctedWhenTo alongside other filters', async () => {
+    // Captured live from questions-statements-api.parliament.uk for UIN 22633 corrected on 2025-01-31.
+    const liveUin22633 = {
+      totalResults: 1,
+      results: [
+        {
+          value: {
+            id: 1753573,
+            askingMemberId: 4362,
+            askingMember: {
+              id: 4362,
+              listAs: 'Argar, Edward',
+              name: 'Edward Argar',
+              party: 'Conservative',
+              partyColour: '0063ba',
+              partyAbbreviation: 'Con',
+              memberFrom: 'Melton and Syston',
+              thumbnailUrl: 'https://members-api.parliament.uk/api/Members/4362/Thumbnail',
+            },
+            house: 'Commons',
+            memberHasInterest: false,
+            dateTabled: '2025-01-08T00:00:00',
+            dateForAnswer: '2025-01-13T00:00:00',
+            uin: '22633',
+            questionText: 'To ask the Secretary of State for Health and Social Care...',
+            answeringBodyId: 17,
+            answeringBodyName: 'Department of Health and Social Care',
+            isWithdrawn: false,
+            isNamedDay: true,
+            groupedQuestions: [],
+            answerIsHolding: false,
+            answerIsCorrection: true,
+            answeringMemberId: 4444,
+            answeringMember: {
+              id: 4444,
+              listAs: 'Smyth, Karin',
+              name: 'Karin Smyth',
+              party: 'Labour',
+              partyColour: 'd50000',
+              partyAbbreviation: 'Lab',
+              memberFrom: 'Bristol South',
+              thumbnailUrl: 'https://members-api.parliament.uk/api/Members/4444/Thumbnail',
+            },
+            correctingMemberId: 4444,
+            correctingMember: {
+              id: 4444,
+              listAs: 'Smyth, Karin',
+              name: 'Karin Smyth',
+              party: 'Labour',
+              partyColour: 'd50000',
+              partyAbbreviation: 'Lab',
+              memberFrom: 'Bristol South',
+              thumbnailUrl: 'https://members-api.parliament.uk/api/Members/4444/Thumbnail',
+            },
+            dateAnswered: '2025-01-13T00:00:00',
+            answerText: 'My Rt Hon. Friend...',
+            originalAnswerText: '',
+            comparableAnswerText: '',
+            dateAnswerCorrected: '2025-01-31T00:00:00',
+            dateHoldingAnswer: '2025-01-13T00:00:00',
+            attachmentCount: 0,
+            heading: 'NHS: Weather',
+            attachments: [],
+            groupedQuestionsDates: [],
+          },
+          links: [{ rel: 'self', href: '/Questions/1753573', method: 'GET' }],
+        },
+      ],
+    };
+    const { requests } = installQuestions(() => liveUin22633);
+    using call = getParliamentHttp().beginCall(createMockContext());
+    const response = await getQuestions().search(
+      call,
+      {
+        uin: '22633',
+        answered: true,
+        tabledFrom: '2025-01-01',
+        tabledTo: '2025-01-31',
+        answeredFrom: '2025-01-13',
+        answeredTo: '2025-01-13',
+        correctedFrom: '2025-01-31',
+        correctedTo: '2025-01-31',
+      },
+      0,
+      10,
+    );
+    expect(response.data.results[0]!.value.id).toBe(1753573);
+    expect(Object.fromEntries(requests[0]!.searchParams)).toEqual({
+      uIN: '22633',
+      answered: 'Answered',
+      tabledWhenFrom: '2025-01-01',
+      tabledWhenTo: '2025-01-31',
+      answeredWhenFrom: '2025-01-13',
+      answeredWhenTo: '2025-01-13',
+      correctedWhenFrom: '2025-01-31',
+      correctedWhenTo: '2025-01-31',
+      sessionStatus: 'Any',
+      questionStatus: 'AllQuestions',
+      includeWithdrawn: 'true',
+      expandMember: 'true',
+      skip: '0',
+      take: '10',
+    });
+  });
 });

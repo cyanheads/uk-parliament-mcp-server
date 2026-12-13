@@ -4,6 +4,8 @@
  */
 import { z } from '@cyanheads/mcp-ts-core';
 
+/** Hansard contribution route: spoken contributions or published corrections. */
+export const HansardContributionKindSchema = z.enum(['spoken', 'corrections']);
 /** Official Spoken sitting-date ordering; omission keeps the source default, newest sitting first. */
 export const HansardSortOrderSchema = z.enum(['SittingDateAsc', 'SittingDateDesc']);
 /** Ordering within a debateSectionId section: speaking (earliest first) or source (reverse). */

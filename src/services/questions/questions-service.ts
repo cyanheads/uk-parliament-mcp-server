@@ -21,6 +21,8 @@ export interface QuestionsSearch {
   answeredTo?: string | undefined;
   answeringBodyIds?: string[] | undefined;
   answeringMemberId?: string | undefined;
+  correctedFrom?: string | undefined;
+  correctedTo?: string | undefined;
   house?: House | undefined;
   memberId?: string | undefined;
   query?: string | undefined;
@@ -58,6 +60,8 @@ export class QuestionsService {
         tabledWhenTo: input.tabledTo,
         answeredWhenFrom: input.answeredFrom,
         answeredWhenTo: input.answeredTo,
+        correctedWhenFrom: input.correctedFrom,
+        correctedWhenTo: input.correctedTo,
         sessionStatus: 'Any',
         questionStatus: 'AllQuestions',
         includeWithdrawn: true,
@@ -77,6 +81,8 @@ export class QuestionsService {
         'tabledWhenTo',
         'answeredWhenFrom',
         'answeredWhenTo',
+        'correctedWhenFrom',
+        'correctedWhenTo',
         'sessionStatus',
         'questionStatus',
         'includeWithdrawn',

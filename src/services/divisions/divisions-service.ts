@@ -292,16 +292,19 @@ function commonsSearchRows(memberId: string | undefined) {
     ? z
         .array(CommonsMemberVoteSchema.refine((row) => String(row.MemberId) === memberId))
         .transform((rows) =>
-          rows.map(
-            (row): Division => ({
-              ...normalizeCommons(row.PublishedDivision, false).record,
-              memberVote: {
-                memberId: String(row.MemberId),
-                lobby: row.MemberVotedAye ? 'aye' : 'no',
-                wasTeller: row.MemberWasTeller,
-              },
-            }),
-          ),
+          rows.map((row): Division => {
+            const record = normalizeCommons(row.PublishedDivision, false).record;
+            return row.MemberVotedAye && row.MemberVotedNo
+              ? { ...record, memberLobbies: ['aye', 'no'] }
+              : {
+                  ...record,
+                  memberVote: {
+                    memberId: String(row.MemberId),
+                    lobby: row.MemberVotedAye ? 'aye' : 'no',
+                    wasTeller: row.MemberWasTeller,
+                  },
+                };
+          }),
         )
     : z
         .array(CommonsDivisionSchema)

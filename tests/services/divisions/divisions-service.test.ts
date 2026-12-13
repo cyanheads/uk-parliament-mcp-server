@@ -81,7 +81,50 @@ describe('DivisionsService', () => {
     expect(requests[0]!.pathname).toBe('/data/divisions.json/search');
     expect(result.payload.items![0]).toMatchObject({ divisionId: '42', noCount: null });
     expect(result.payload.items![0]).not.toHaveProperty('memberVote');
+    expect(result.payload.items![0]).not.toHaveProperty('memberLobbies');
     expect(result.payload.page).toEqual({ returned: 1, hasMore: false });
+  });
+
+  it('emits memberLobbies and omits memberVote on dual-lobby Commons member-voting rows', async () => {
+    const requests = installDivisions(() => [
+      {
+        MemberId: 4765,
+        MemberVotedAye: true,
+        MemberVotedNo: true,
+        MemberWasTeller: false,
+        PublishedDivision: {
+          ...commonsDivision(2071),
+          Date: '2025-06-20T14:14:00',
+          Title: 'Terminally Ill Adults (End of Life) Bill: Third Reading',
+          AyeCount: 314,
+          NoCount: 291,
+        },
+      },
+      {
+        MemberId: 4765,
+        MemberVotedAye: true,
+        MemberVotedNo: false,
+        MemberWasTeller: false,
+        PublishedDivision: commonsDivision(2072),
+      },
+    ]);
+    const http = getParliamentHttp();
+    using call = http.beginCall(createMockContext());
+    const result = await new DivisionsService(http).execute(
+      { house: 'commons', mode: 'search', memberId: '4765', limit: 5 },
+      call,
+    );
+    expect(requests[0]!.pathname).toBe('/data/divisions.json/membervoting');
+    expect(result.payload.items![0]).toMatchObject({
+      divisionId: '2071',
+      memberLobbies: ['aye', 'no'],
+    });
+    expect(result.payload.items![0]).not.toHaveProperty('memberVote');
+    expect(result.payload.items![1]).toMatchObject({
+      divisionId: '2072',
+      memberVote: { memberId: '4765', lobby: 'aye', wasTeller: false },
+    });
+    expect(result.payload.items![1]).not.toHaveProperty('memberLobbies');
   });
 
   describe('first-page search totals', () => {

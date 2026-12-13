@@ -18,6 +18,7 @@ import {
 } from '../parliament-http/parliament-http-service.js';
 import type { House } from '../parliament-http/parliament-models.js';
 import {
+  type HansardContributionKindSchema,
   HansardItemSchema,
   type HansardSectionOrderSchema,
   type HansardSortOrderSchema,
@@ -27,6 +28,7 @@ import {
 
 /** Normalized search filters; date bounds are never inferred. */
 export interface HansardSearchInput {
+  contributionKind?: z.infer<typeof HansardContributionKindSchema> | undefined;
   cursor?: string | undefined;
   debateSectionId?: string | undefined;
   endDate?: string | undefined;
@@ -38,7 +40,10 @@ export interface HansardSearchInput {
   sortOrder?: z.infer<typeof HansardSortOrderSchema> | undefined;
   startDate?: string | undefined;
 }
-function normalize(raw: z.infer<typeof RawHansardItemSchema>) {
+function normalize(
+  raw: z.infer<typeof RawHansardItemSchema>,
+  kind: z.infer<typeof HansardContributionKindSchema>,
+) {
   const {
     ItemId,
     ContributionExtId,
@@ -65,8 +70,7 @@ function normalize(raw: z.infer<typeof RawHansardItemSchema>) {
     ...(full
       ? { text: ContributionTextFull }
       : {
-          notice:
-            'The Spoken API did not supply full contribution text. This summary preserves only the source preview; follow the official contribution link to inspect the published record.',
+          notice: `${kind === 'corrections' ? 'The Hansard Corrections API' : 'The Spoken API'} did not supply full contribution text. This summary preserves only the source preview; follow the official contribution link to inspect the published record.`,
         }),
     ...(ContributionText !== undefined ? { preview: ContributionText } : {}),
     memberName: rest.MemberName,
@@ -112,15 +116,19 @@ export class HansardService {
       );
     if (conflicts.length)
       throw invalidParams(conflicts.join(' '), { reason: 'invalid_mode_arguments' });
-    const { cursor: cursorText, limit, ...filters } = input;
+    const { cursor: cursorText, limit, contributionKind = 'spoken', ...filters } = input;
     const cursor = readCollectionCursor(cursorText, {
       source: 'hansard',
-      selector: 'spoken',
+      selector: contributionKind,
       filters,
       nativePageSize: limit,
     });
     if (cursor.nativePage !== undefined || cursor.intraPageOffset !== undefined)
       return invalidCursor();
+    const route =
+      contributionKind === 'corrections'
+        ? '/search/contributions/Corrections.json'
+        : '/search/contributions/Spoken.json';
     const baseQuery = {
       'queryParameters.searchTerm': input.query,
       'queryParameters.memberId': input.memberId === undefined ? undefined : Number(input.memberId),
@@ -142,7 +150,7 @@ export class HansardService {
       const page = await this.http.get(
         call,
         'hansard',
-        '/search/contributions/Spoken.json',
+        route,
         RawHansardSearchSchema,
         query,
         Object.keys(query),
@@ -153,6 +161,7 @@ export class HansardService {
         );
       return page;
     };
+    const toItem = (row: z.infer<typeof RawHansardItemSchema>) => normalize(row, contributionKind);
     let result: Awaited<ReturnType<typeof fetchPage>>;
     let items: z.infer<typeof HansardItemSchema>[];
     if (input.sectionOrder === 'speaking') {
@@ -163,11 +172,11 @@ export class HansardService {
         items = [];
       } else if (total === 1 && cursor.offset === 0 && probe.data.Results.length === 1) {
         result = probe;
-        items = probe.data.Results.map(normalize);
+        items = probe.data.Results.map(toItem);
       } else {
         const remaining = total - cursor.offset;
         result = await fetchPage(Math.max(0, remaining - limit), Math.min(limit, remaining));
-        items = result.data.Results.map(normalize).reverse();
+        items = result.data.Results.map(toItem).reverse();
         if (items.length === 0 && cursor.offset < result.data.TotalResultCount)
           throw contractMismatch(
             'Hansard returned an empty page before its reported pagination total.',
@@ -175,7 +184,7 @@ export class HansardService {
       }
     } else {
       result = await fetchPage(cursor.offset, limit);
-      items = result.data.Results.map(normalize);
+      items = result.data.Results.map(toItem);
     }
     const collection = collectionOf(items, (shown) => ({
       ...(input.query ? { query: input.query } : {}),

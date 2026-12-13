@@ -82,7 +82,7 @@ export const LordsDivisionSchema = z.object({
   contents: z.array(LordsMember).nullish(),
   notContents: z.array(LordsMember).nullish(),
 });
-/** Commons member-voting wrapper; exactly one published lobby must be recorded. */
+/** Commons member-voting wrapper; at least one published lobby must be recorded. */
 export const CommonsMemberVoteSchema = z
   .object({
     MemberId: rawId,
@@ -92,8 +92,8 @@ export const CommonsMemberVoteSchema = z
     PublishedDivision: CommonsDivisionSchema,
   })
   .refine(
-    (row) => row.MemberVotedAye !== row.MemberVotedNo,
-    'Exactly one Commons vote direction is required.',
+    (row) => row.MemberVotedAye || row.MemberVotedNo,
+    'At least one Commons vote direction is required.',
   );
 /** Lords member-voting wrapper; false denotes not-content within this source record. */
 export const LordsMemberVoteSchema = z.object({
@@ -143,7 +143,11 @@ export const DivisionSchema = z
           .describe('Source identifies this member as a teller for this division.'),
       })
       .optional()
-      .describe('Selected member vote, present only in member-filtered search results.'),
+      .describe('Selected member vote; omitted on dual-lobby Commons rows (see memberLobbies).'),
+    memberLobbies: z
+      .array(z.enum(['aye', 'no']))
+      .optional()
+      .describe('Dual-lobby Commons search vote; omits memberVote.'),
     date: text.describe('Source division date and time.'),
     number: count.describe('House session division number; distinct from divisionId.'),
     title: text.describe('Complete division title.'),

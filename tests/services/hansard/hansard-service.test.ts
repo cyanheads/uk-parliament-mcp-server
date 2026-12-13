@@ -327,4 +327,183 @@ describe('HansardService', () => {
       vi.useRealTimers();
     }
   });
+
+  it('routes contributionKind=corrections to Corrections.json with identical allowlist, kind-aware missing-text notice, and speaking reversal', async () => {
+    // Captured live from hansard-api.parliament.uk Corrections.json for debateSectionId=4826585.
+    const correctionsSectionCapture = {
+      SearchTerms: null,
+      SpokenResultCount: 0,
+      WrittenResultCount: 0,
+      CorrectionsResultCount: 0,
+      DivisionsResultCount: 0,
+      Results: [
+        {
+          MemberName: 'Catherine McKinnell',
+          MemberId: 4125,
+          AttributedTo: 'Catherine McKinnell',
+          ItemId: 42198486,
+          ContributionExtId: '728DEEF4-DB34-4BAF-93E5-842556D6D6CD',
+          ContributionText: 'Corrected preview',
+          ContributionTextFull:
+            'It made it clear that <strong>if family group decision making cannot be conducted</strong> before a child becomes looked after.',
+          HRSTag: 'hs_Para',
+          HansardSection: 'M2-M2',
+          Timecode: null,
+          DebateSection: 'Education',
+          DebateSectionId: 4826585,
+          DebateSectionExtId: 'A32F653A-D4E8-4B3B-8150-E1DB6602E29D',
+          SittingDate: '2025-01-30T00:00:00',
+          Section: 'Written Corrections',
+          House: 'Commons',
+          OrderInDebateSection: 4,
+          DebateSectionOrder: 5,
+          Rank: 0,
+        },
+        {
+          MemberName: 'Catherine McKinnell',
+          MemberId: 4125,
+          AttributedTo: 'Catherine McKinnell',
+          ItemId: 42198485,
+          ContributionExtId: '23689B3A-3982-4B8A-BC07-E985F56D6F08',
+          ContributionText: 'Original preview',
+          ContributionTextFull:
+            '<span id="vol_col126" class="cross-reference" data-external-id="F046B4EC-563C-40B3-8D74-97E372537112"><em>[Official Report]</em></span>',
+          HRSTag: 'hs_Para',
+          HansardSection: 'M2-M2',
+          Timecode: null,
+          DebateSection: 'Education',
+          DebateSectionId: 4826585,
+          DebateSectionExtId: 'A32F653A-D4E8-4B3B-8150-E1DB6602E29D',
+          SittingDate: '2025-01-30T00:00:00',
+          Section: 'Written Corrections',
+          House: 'Commons',
+          OrderInDebateSection: 3,
+          DebateSectionOrder: 5,
+          Rank: 0,
+        },
+        {
+          MemberName: null,
+          MemberId: null,
+          AttributedTo: null,
+          ItemId: 42198484,
+          ContributionExtId: '25013030000014',
+          ContributionText: 'Procedural extract preview',
+          ContributionTextFull: null,
+          HRSTag: 'hs_Para',
+          HansardSection: 'M2-M2',
+          Timecode: null,
+          DebateSection: 'Education',
+          DebateSectionId: 4826585,
+          DebateSectionExtId: 'A32F653A-D4E8-4B3B-8150-E1DB6602E29D',
+          SittingDate: '2025-01-30T00:00:00',
+          Section: 'Written Corrections',
+          House: 'Commons',
+          OrderInDebateSection: 2,
+          DebateSectionOrder: 5,
+          Rank: 0,
+        },
+        {
+          MemberName: null,
+          MemberId: null,
+          AttributedTo: null,
+          ItemId: 42198483,
+          ContributionExtId: '25013030000024',
+          ContributionText: 'Children’s Wellbeing and Schools Bill',
+          ContributionTextFull: 'Children’s Wellbeing and Schools Bill',
+          HRSTag: 'hs_8Correction',
+          HansardSection: 'M2-M2',
+          Timecode: null,
+          DebateSection: 'Education',
+          DebateSectionId: 4826585,
+          DebateSectionExtId: 'A32F653A-D4E8-4B3B-8150-E1DB6602E29D',
+          SittingDate: '2025-01-30T00:00:00',
+          Section: 'Written Corrections',
+          House: 'Commons',
+          OrderInDebateSection: 1,
+          DebateSectionOrder: 5,
+          Rank: 0,
+        },
+      ],
+      TotalResultCount: 4,
+    };
+    const requests = installHansard((url) => {
+      const skip = Number(url.searchParams.get('queryParameters.skip'));
+      const take = Number(url.searchParams.get('queryParameters.take'));
+      return {
+        ...correctionsSectionCapture,
+        Results: correctionsSectionCapture.Results.slice(skip, skip + take),
+      };
+    });
+    const http = getParliamentHttp();
+    using call = http.beginCall(createMockContext());
+    const result = await new HansardService(http).search(
+      {
+        contributionKind: 'corrections',
+        debateSectionId: '4826585',
+        sectionOrder: 'speaking',
+        limit: 10,
+      },
+      call,
+    );
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/search/contributions/Corrections.json',
+      '/search/contributions/Corrections.json',
+    ]);
+    expect(result.payload.items.map((row) => row.orderInDebateSection)).toEqual([1, 2, 3, 4]);
+    expect(result.payload.items[2]!.text).toContain(
+      'data-external-id="F046B4EC-563C-40B3-8D74-97E372537112"',
+    );
+    // Missing full text on a correction row must not claim the Spoken API.
+    expect(result.payload.items[1]).toMatchObject({
+      detailLevel: 'summary',
+      notice: expect.stringContaining('did not supply full'),
+    });
+    expect(result.payload.items[1]!.notice).not.toContain('Spoken API');
+
+    // Cursor minted under corrections is rejected under spoken and vice versa.
+    const corrPage1 = await new HansardService(http).search(
+      { contributionKind: 'corrections', debateSectionId: '4826585', limit: 2 },
+      call,
+    );
+    const spokenPage1 = await new HansardService(http).search(
+      { contributionKind: 'spoken', debateSectionId: '4826585', limit: 2 },
+      call,
+    );
+    const countBefore = requests.length;
+    await expect(
+      new HansardService(http).search(
+        {
+          contributionKind: 'spoken',
+          debateSectionId: '4826585',
+          limit: 2,
+          cursor: corrPage1.payload.page.nextCursor,
+        },
+        call,
+      ),
+    ).rejects.toMatchObject({ data: { reason: 'invalid_cursor' } });
+    await expect(
+      new HansardService(http).search(
+        {
+          contributionKind: 'corrections',
+          debateSectionId: '4826585',
+          limit: 2,
+          cursor: spokenPage1.payload.page.nextCursor,
+        },
+        call,
+      ),
+    ).rejects.toMatchObject({ data: { reason: 'invalid_cursor' } });
+    expect(requests).toHaveLength(countBefore);
+
+    // Omitting contributionKind matches an explicit spoken cursor.
+    const omittedResume = await new HansardService(http).search(
+      {
+        debateSectionId: '4826585',
+        limit: 2,
+        cursor: spokenPage1.payload.page.nextCursor,
+      },
+      call,
+    );
+    expect(omittedResume.payload.items).toHaveLength(2);
+    expect(requests.at(-1)!.pathname).toBe('/search/contributions/Spoken.json');
+  });
 });
