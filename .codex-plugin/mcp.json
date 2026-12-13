@@ -4,6 +4,7 @@
     "args": ["-y", "@cyanheads/uk-parliament-mcp-server"],
     "env": {
       "MCP_TRANSPORT_TYPE": "stdio"
-    }
+    },
+    "env_vars": ["UKPARL_CLAMP_LIMITS"]
   }
 }

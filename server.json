@@ -27,6 +27,13 @@
           "format": "string",
           "isRequired": false,
           "default": "info"
+        },
+        {
+          "name": "UKPARL_CLAMP_LIMITS",
+          "description": "Clamp over-cap limit values with a notice instead of rejecting them ('true' or 'false').",
+          "format": "string",
+          "isRequired": false,
+          "default": "true"
         }
       ],
       "transport": {
@@ -86,6 +93,13 @@
           "format": "string",
           "isRequired": false,
           "default": "info"
+        },
+        {
+          "name": "UKPARL_CLAMP_LIMITS",
+          "description": "Clamp over-cap limit values with a notice instead of rejecting them ('true' or 'false').",
+          "format": "string",
+          "isRequired": false,
+          "default": "true"
         }
       ],
       "transport": {

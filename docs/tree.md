@@ -1,6 +1,6 @@
 # uk-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-10 09:33:01
+Generated on: 2026-12-13 13:43:55
 
 ```text
 uk-parliament-mcp-server/
@@ -142,6 +142,8 @@ uk-parliament-mcp-server/
 │   └── uk-parliament-guide/
 │       └── SKILL.md
 ├── src/
+│   ├── config/
+│   │   └── server-config.ts
 │   ├── mcp-server/
 │   │   ├── prompts/
 │   │   │   └── definitions/
@@ -187,6 +189,7 @@ uk-parliament-mcp-server/
 │   │   ├── parliament-http/
 │   │   │   ├── answering-body-filter.ts
 │   │   │   ├── complete-directory-cache.ts
+│   │   │   ├── paged-directory.ts
 │   │   │   ├── parliament-cursors.ts
 │   │   │   ├── parliament-delivery.ts
 │   │   │   ├── parliament-http-service.ts
@@ -199,6 +202,8 @@ uk-parliament-mcp-server/
 │   │       └── statements-service.ts
 │   └── index.ts
 ├── tests/
+│   ├── config/
+│   │   └── server-config.test.ts
 │   ├── fuzz/
 │   ├── integration/
 │   │   └── parliament-registration.int.test.ts
@@ -232,6 +237,7 @@ uk-parliament-mcp-server/
 │   │   │   └── members-service.test.ts
 │   │   ├── parliament-http/
 │   │   │   ├── complete-directory-cache.test.ts
+│   │   │   ├── paged-directory.test.ts
 │   │   │   ├── parliament-cursors.test.ts
 │   │   │   ├── parliament-delivery.test.ts
 │   │   │   ├── parliament-http-service.test.ts

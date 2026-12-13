@@ -12,12 +12,21 @@
   "repository": "https://github.com/cyanheads/uk-parliament-mcp-server",
   "license": "Apache-2.0",
   "keywords": ["mcp", "mcp-server", "model-context-protocol", "ai-agents", "ai-tools", "typescript", "bun", "stdio", "streamable-http", "cyanheads", "uk-parliament", "hansard", "legislation", "politics", "westminster", "written-questions", "ministerial-statements", "committees", "parliamentary-votes"],
+  "userConfig": {
+    "clamp_limits": {
+      "type": "string",
+      "title": "Clamp over-cap limits",
+      "description": "Set to 'false' to reject over-cap limit values with InvalidParams and advertise strict JSON Schema maximums; defaults to 'true' (clamp with notice).",
+      "default": ""
+    }
+  },
   "mcpServers": {
     "uk-parliament-mcp-server": {
       "command": "npx",
       "args": ["-y", "@cyanheads/uk-parliament-mcp-server"],
       "env": {
-        "MCP_TRANSPORT_TYPE": "stdio"
+        "MCP_TRANSPORT_TYPE": "stdio",
+        "UKPARL_CLAMP_LIMITS": "${user_config.clamp_limits}"
       }
     }
   }

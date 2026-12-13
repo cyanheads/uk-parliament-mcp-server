@@ -59,9 +59,9 @@ Read `src/mcp-server/tools/definitions/ukparl-search-bills.tool.ts` for summary 
 
 ### Sources and identifiers
 
-Eight official API origins are fixed in `src/services/parliament-http/parliament-http-service.ts`. Requests are HTTPS GETs with verified relative routes and query allowlists; published links remain output data, never request targets. No server-specific environment variables, API keys, persisted corpus, or personal-data cache are used.
+Eight official API origins are fixed in `src/services/parliament-http/parliament-http-service.ts`. Requests are HTTPS GETs with verified relative routes and query allowlists; published links remain output data, never request targets. No API keys, persisted corpus, or personal-data cache are used. The single server-specific environment variable is optional `UKPARL_CLAMP_LIMITS` (default `true`: clamps over-cap limits with a notice, `ctx.log.info`, and the `ukparl.limit.clamped` counter; `false` advertises strict JSON Schema `maximum` values and rejects over-cap limits with `InvalidParams` before I/O), parsed lazily in `src/config/server-config.ts`.
 
-Keep bill-specific stage occurrences distinct from reference stage IDs, division IDs scoped to their House, question and statement IDs distinct from UINs, and committee person IDs distinct from Members API join keys. Bill, member, division, question, and statement search records are summaries; `ukparl_search_interests` returns complete records from the latest or a selected published House of Commons register edition. Only supplied authoritative legislation.gov.uk links establish a statute handoff. Preserve source coverage caveats, especially Hansard's incomplete historical coverage.
+Keep bill-specific stage occurrences distinct from reference stage IDs, division IDs scoped to their House, question and statement IDs distinct from UINs, and committee person IDs distinct from Members API join keys. Bill, member, division, question, and statement search records are summaries; `ukparl_search_interests` returns complete records from the resolved latest or selected published House of Commons register edition and pins default continuations to that edition. Only supplied authoritative legislation.gov.uk links establish a statute handoff. Preserve source coverage caveats, especially Hansard's incomplete historical coverage.
 
 ### Context used here
 
@@ -123,9 +123,10 @@ See framework CLAUDE.md and the `api-errors` skill for the full auto-classificat
 ```text
 src/
   index.ts                             # Twelve tools and the published skills; stateless HTTP default
+  config/server-config.ts              # Lazy env config (UKPARL_CLAMP_LIMITS)
   mcp-server/tools/definitions/         # ukparl-*.tool.ts
   services/
-    parliament-http/                   # Fixed origins, queues, cursors, delivery, answering-body check
+    parliament-http/                   # Fixed origins, queues, cursors, paged directory, delivery, answering-body check
     bills/                             # Bills and scrutiny records
     members/                           # Member metadata and histories
     constituencies/                    # Constituency search, seat history, election results

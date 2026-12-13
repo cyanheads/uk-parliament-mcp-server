@@ -42,8 +42,8 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 | `ukparl_get_member` | Retrieve profiles, roles, committee seats, official contacts, interests, and voting history |
 | `ukparl_get_constituency` | Find current constituencies by name, postcode, or nation/region; read a seat's MPs and election results |
 | `ukparl_search_divisions` | Search House-scoped divisions and member votes; inspect metadata, voters, and party totals |
-| `ukparl_search_hansard` | Search spoken contributions with complete source text where supplied |
-| `ukparl_search_questions` | Search question and answer previews or retrieve complete question details |
+| `ukparl_search_hansard` | Search spoken contributions and published Hansard corrections with complete source text where supplied |
+| `ukparl_search_questions` | Search question and answer previews (including correction dates) or retrieve complete question details |
 | `ukparl_search_statements` | Search written ministerial statement previews or retrieve complete statement details |
 | `ukparl_get_committee` | Discover committees and business; retrieve memberships, publications, written/oral evidence metadata, and the evidence Html rendition |
 | `ukparl_search_interests` | Search House of Commons registered financial interests in the latest or a selected published register edition |
@@ -52,7 +52,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_lookup_reference` <sub>tool</sub>
 
-- `topic`: `identifiers`, `coverage`, `bill_stages`, `bill_types`, `parties`, `departments`, `answering_bodies`, `publication_types`, `interest_categories`, or `registers`; live directories default to 10 rows, capped at 20, with optional `nameContains` AND-token filtering on named directories. The `registers` topic lists dated editions newest first and takes no name filter
+- `topic`: `identifiers`, `coverage`, `bill_stages`, `bill_types`, `parties`, `departments`, `answering_bodies`, `publication_types`, `interest_categories`, or `registers`; live directories default to 10 rows, capped at 20, with optional `nameContains` AND-token filtering on named directories. The `registers` topic lists dated editions newest first (retaining each edition's official CSV and register/updates document `links`) and takes no name filter
 - `house` is required only for `parties`; that directory covers active parties in the selected House, not every historical party. Static guides accept neither House nor name filters
 - Identifier guidance distinguishes reference `stageId` from bill-specific `billStageId`, House-scoped division IDs, Questions API IDs from UINs, committee person IDs from Members API IDs, `constituencyId` (each boundary set has its own) from `electionId`, `publicationTypeId` from `publicationId`, and `interestId` / `categoryId`
 - `departments` IDs feed `ukparl_search_bills.departmentId` (distinct from `answering_bodies` for questions and statements), `publication_types` feeds `ukparl_get_committee` `publicationTypeIds`, and `interest_categories` lists House of Commons categories for `ukparl_search_interests`
@@ -61,7 +61,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_search_bills` <sub>tool</sub>
 
-- Optional `query`, current `house`, `originatingHouse`, `sessionId`, `memberId`, `departmentId`, `stageIds`, and `billTypeIds`; each ID array accepts up to 20 entries. Defaults to 10 bills, capped at 100
+- Optional `query`, current `house`, `originatingHouse`, `sessionId`, `memberId`, `departmentId`, `stageIds` (up to 49 entries), and `billTypeIds` (up to 20 entries). Defaults to 10 bills, capped at 1,800
 - `sortOrder`: `TitleAscending`, `TitleDescending`, `DateUpdatedAscending`, or `DateUpdatedDescending`; omission preserves source ordering. Optional `isDefeated` and `isWithdrawn` accept true or false. `inAmendableStage: true` restricts to amendable stages; false is the same as omitting it
 - Results are `detailLevel: "summary"` with `billId`; one payload `source` covers the request, and `page` carries collection continuation. No current-session scope is inferred. Resolve reference filters with `ukparl_lookup_reference`
 
@@ -69,7 +69,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_get_bill` <sub>tool</sub>
 
-- Required `billId`; `section` defaults to `overview`, or selects `stages`, `stage`, `publications`, `amendments`, `amendment`, `motions`, or `motion`. Collections default to 20 records, capped at 100
+- Required `billId`; `section` defaults to `overview`, or selects `stages`, `stage`, `publications`, `amendments`, `amendment`, `motions`, or `motion`. Collections default to 20 records, capped at 800
 - Stage, amendment, and motion selections require the bill-specific `billStageId` from `stages`; singular amendment/motion retrieval also needs `itemId` from the parent collection (`amendmentId` for amendments, `motion.id` for motions). Amendment/motion lists are summaries; singular selectors retrieve complete text
 - Only `section: "amendments"` accepts `amendmentNumber` (a string retaining letter suffixes), official `decision`, and sponsoring `memberId` filters. Filters apply before source pagination; singular retrieval still uses `itemId`. `NotCalled`, `NegativedOnDivision`, and `AgreedOnDivision` apply to Commons stages only — when upstream ignores a non-`All` `decision` filter on a Lords stage, returns an empty page (`items: []`, `total: 0`) with an ignored-filter notice
 - Missing entities return `found: false` with `guidance`. `section: "publications"` derives `legislationHandoff` (`authoritative_link`, `not_enacted`, or `unavailable`) from the bill's published documents; only supplied legislation.gov.uk links establish a statute handoff
@@ -81,7 +81,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 - Optional `name`, `constituency` (location text: constituency name or postcode), `partyId`, and `house`; `currentOnly` defaults to `false`, including current and former members. Defaults to 10 rows, capped at 20
 - `constituency` matches each member's latest seat, not seat history: a seat's earlier MPs whose latest seat is another or an abolished seat, or the Lords, are absent, with or without `currentOnly`. `ukparl_get_constituency` `mode: "representations"` lists a seat's MPs
-- `asOf` selects membership on a real `YYYY-MM-DD` date and accepts `name`, pagination, and `currentOnly: false` alongside it; the source returns `latestParty`, `latestHouseMembership` and the display name as they stood on that date, not the member's current values
+- `asOf` queries historical candidate name matches on a real `YYYY-MM-DD` date and accepts `name`, pagination, and `currentOnly: false` alongside it; the source returns `latestParty`, `latestHouseMembership`, and the display name as they stood on that date, not the member's current values. `totalCount` and `page.total` count candidates, and each row carries `asOfMembership: "confirmed" | "unconfirmed"` — verify unconfirmed rows with `ukparl_get_member` `section: "roles"`, `category: "houseMemberships"`
 - Summary hits carry `memberId` for `ukparl_get_member`; the payload carries one `source` and the `page`. Unknown source fields remain absent or null
 
 ---
@@ -89,7 +89,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 ### `ukparl_get_member` <sub>tool</sub>
 
 - Required `memberId`; `section`: `profile` (default), `roles`, `committee_seats`, `contact`, `interests`, or `voting`. Roles without `category` returns an availability outline; select a returned category for whole role periods
-- `house` is required for interests and voting, and omitted elsewhere. Local histories default to 20 rows, capped at 50; voting uses native 20-row pages regardless of `limit`
+- `house` is required for interests and voting, and omitted elsewhere. Local histories default to 20 rows, capped at 50; voting reads native 20-row pages sliced locally to `limit` (default 20, cap 20)
 - `found` and `guidance` distinguish missing members and unavailable source collections. Interest trees and committee relationships retain source pointers; voting preserves recorded lobby and teller facts without inferring abstention or lifetime participation
 - A roles `representations` or `electionsContested` row carries decimal-string `constituencyId` (alongside `value.id`) for `ukparl_get_constituency`
 
@@ -97,7 +97,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_get_constituency` <sub>tool</sub>
 
-- `mode: "search"` (default) accepts optional `query` (part of a current seat name or a postcode; `resultType` reports how the source matched it), optional `area` (exclusive with `query`; 4 UK nations + 9 English regions, paged locally; `England` fans out across its 9 regions sorted by name; area rows return `{ constituencyId, name, country, region }` and omit detail fields — use `mode: "detail"` for dates and current MP), or neither to list all 650 current seats. Defaults to 10 rows. Area browse can return up to 650 seats from a directory cached for one hour. Other constituency searches return up to 20
+- `mode: "search"` (default) accepts optional `query` (part of a current seat name or a postcode; `resultType` reports how the source matched it), optional `area` (exclusive with `query`; 4 UK nations + 9 English regions, paged locally; `England` fans out across its 9 regions sorted by name; area rows return `{ constituencyId, name, country, region }` and omit detail fields — use `mode: "detail"` for dates and current MP), or neither to list all 650 current seats. Defaults to 10 rows. Area browse can return up to 650 seats from a directory cached for one hour; other constituency searches and seat histories return up to 20. Over-cap limits clamp with a notice and `requestedLimit` (or reject when `UKPARL_CLAMP_LIMITS=false`)
 - The other modes require `constituencyId`: `detail`; `representations`, membership periods with `memberId` for `ukparl_get_member` (a member can repeat); `election_results`, a seat's elections without candidates; `election_result`, one election with its candidates, the latest unless `electionId` from `election_results` is set
 - Each boundary set has its own `constituencyId` (Bath is 3895 since 2024 and 3308 before). Search covers current seats only: an abolished seat's ID is the `constituencyId` on a `ukparl_get_member` roles `representations` or `electionsContested` row
 - `turnout` counts valid votes, not a percentage; `voteShare` is a fraction of 1. Candidate `memberId` is null in the source, winners included, so reach winners through `representations`. Older seats have partial coverage: an empty list never means no MP or election
@@ -110,15 +110,15 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 - Required `house`: `commons` or `lords`; `mode`: `search` (default), `detail`, `voters`, or `party_totals`. Search accepts `query`, `memberId`, and inclusive `startDate` / `endDate`; defaults to 5 divisions, capped at 24 for Commons and 10 for Lords
 - Other modes require a `divisionId` from the same House. Voters default to 20 rows, capped at 1000, with exact source `party` labels and `lobby`: Commons `aye`, `no`, `not_recorded`; Lords `content`, `not_content`
 - Detail preserves headline counts and teller identities; `partyTotals` counts listed non-tellers and tellers separately. `not_recorded` is the source list, never an abstention claim; member searches include teller participation
-- Search with `memberId` returns `memberVote: { memberId, lobby, wasTeller }` on each result, using the House's recorded lobby. A missing result does not imply abstention
+- Search with `memberId` returns `memberVote: { memberId, lobby, wasTeller }` on each result using the House's recorded lobby; when a Commons member voted in both lobbies, `memberVote` is omitted and `memberLobbies: ["aye", "no"]` is emitted with a notice. A missing result does not imply abstention
 - A first search page adds `totalCount` from the official House count when available; when it is not, a notice says why and `page.nextCursor` still pages while `hasMore` is true. Voters report their roster total
 
 ---
 
 ### `ukparl_search_hansard` <sub>tool</sub>
 
-- Optional `query`, `memberId`, `house`, inclusive `startDate` / `endDate`, numeric `debateSectionId`, `sectionOrder`, and `sortOrder`; defaults to 5 contributions, capped at 100. Dates are `YYYY-MM-DD`, with no inferred window
-- `sortOrder`: `SittingDateDesc` (newest sitting first, the source default) or `SittingDateAsc`; text searches (`query`) order by `rank` descending within a sitting date. Within a `debateSectionId` without `query`, source order is reverse speaking order unless `sectionOrder: "speaking"` (ascending `orderInDebateSection`, incompatible with `query`); `sectionOrder` (`speaking` or `source`) requires `debateSectionId`
+- Optional `contributionKind` (`spoken` default, or `corrections` for published Hansard corrections), `query`, `memberId`, `house`, inclusive `startDate` / `endDate`, numeric `debateSectionId`, `sectionOrder`, and `sortOrder`; defaults to 5 contributions, capped at 100. Dates are `YYYY-MM-DD`, with no inferred window. Query `contributionKind: "corrections"` directly when checking corrections, since `Spoken.json` can report `correctionsResultCount: 0` on topic queries
+- `sortOrder`: `SittingDateDesc` (newest sitting first, the source default) or `SittingDateAsc`; text searches (`query`) order by `rank` descending within a sitting date. Within a `debateSectionId` without `query`, source order is reverse speaking order unless `sectionOrder: "speaking"` (ascending `orderInDebateSection`, incompatible with `query`); `sectionOrder` (`speaking` or `source`) requires `debateSectionId` and works for both spoken contributions and corrections
 - `detailLevel: "complete"` carries full source contribution text, including HTML; `summary` means the source supplied only a preview. Section filtering does not establish a complete debate transcript
 - `coverage` reports historical limitations, including the 2004–2006 website warning; empty results do not prove no debate occurred. Narrow date windows after timeouts; use `ukparl_lookup_reference` with `topic: "coverage"` for archive guidance
 
@@ -126,7 +126,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_search_questions` <sub>tool</sub>
 
-- `mode: "search"` (default) accepts `query`, `uin`, asking-member `memberId`, `answeringMemberId`, `house`, up to 20 `answeringBodyIds`, `answered`, and inclusive `tabledFrom` / `tabledTo` / `answeredFrom` / `answeredTo` dates (`YYYY-MM-DD`). Defaults to 10 previews, capped at 100
+- `mode: "search"` (default) accepts `query`, `uin`, asking-member `memberId`, `answeringMemberId`, `house`, up to 51 `answeringBodyIds`, `answered`, and inclusive `tabledFrom` / `tabledTo` / `answeredFrom` / `answeredTo` / `correctedFrom` / `correctedTo` dates (`YYYY-MM-DD`; correction dates filter independently of answer dates). Defaults to 10 previews, capped at 500
 - Space-separated `query` terms match any term (OR; boolean `AND` unsupported); wrap a phrase in double quotes (`"..."`) for an exact match. Multi-term unquoted or partially-quoted queries append an OR notice
 - Search includes all sessions and withdrawn questions. Omitted `answered` includes either state. A holding reply counts as answered and can match answer-date filters. `mode: "detail"` takes a returned `questionId` alone for complete question/answer HTML, corrections, and attachment metadata; a UIN is not a `questionId`
 - `uin` retains leading zeros and normalizes the `HL` prefix. Without dates, reused UINs can return candidates across sessions; combine `tabledFrom` / `tabledTo` and House filters to narrow them, then retrieve a returned `questionId`
@@ -136,7 +136,7 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_search_statements` <sub>tool</sub>
 
-- `mode: "search"` (default) accepts `query`, `uin`, making-minister `memberId`, `house`, up to 20 `answeringBodyIds`, and inclusive `madeFrom` / `madeTo` dates (`YYYY-MM-DD`). Defaults to 10 previews, capped at 100; search covers all sessions
+- `mode: "search"` (default) accepts `query`, `uin`, making-minister `memberId`, `house`, up to 51 `answeringBodyIds`, and inclusive `madeFrom` / `madeTo` dates (`YYYY-MM-DD`). Defaults to 10 previews, capped at 1,250; search covers all sessions
 - Space-separated `query` terms match any term (OR; boolean `AND` unsupported); wrap a phrase in double quotes (`"..."`) for an exact match. Multi-term unquoted or partially-quoted queries append an OR notice
 - `mode: "detail"` takes a returned `statementId` alone for the complete HTML, attachment metadata, and linked statements; a UIN is not a `statementId`. UINs such as `HLWS419` are reused across sessions, so combine `uin` with `madeFrom` / `madeTo`
 - A `linkedStatements` entry with `linkType: "CorrectedAnswer"` carries a `questionId` for `ukparl_search_questions` `mode: "detail"`, not a `statementId`. `noticeNumber` is present for Commons statements only
@@ -146,10 +146,10 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_get_committee` <sub>tool</sub>
 
-- `mode: "search"` (default) accepts `query`, `house` (`commons`, `lords`, `joint`), and `status: Current|Former|All`. `detail` and `members` require `committeeId`. Both `inquiries` and `publications` accept it for a committee-specific search or can search across committees. Every collection mode defaults to 10 records, capped at 100
+- `mode: "search"` (default) accepts `query`, `house` (`commons`, `lords`, `joint`), and `status: Current|Former|All`. `detail` and `members` require `committeeId`. Both `inquiries` and `publications` accept it for a committee-specific search or can search across committees. Every collection mode defaults to 10 records, capped at 400 (`search`), 800 (`members`), 550 (`inquiries`), 250 (`publications`), 400 (`evidence` written), and 200 (`evidence` oral)
 - `inquiry` requires `businessId`; `publication` requires `publicationId`. `businessId` can also filter publications. `membership` selects `all` (default), `current`, or `former` in members mode; `query` in inquiries/publications requires at least two characters
 - `inquiries` accepts `status: Open|Closed`, `acceptingEvidence`, inclusive `openedFrom` / `openedTo` dates, and `sortOrder: DateOpenedNewest|DateOpenedOldest|PublicationDateAscending|PublicationDateDescending`. `acceptingEvidence: true` restricts to accepting businesses; false is the same as omitting it. All business types remain labelled by `isInquiry`
-- `publications` accepts repeated `publicationTypeIds` (resolved via `ukparl_lookup_reference` `topic: "publication_types"`), inclusive `publishedFrom` / `publishedTo` dates, and `sortOrder: PublicationDateAscending|PublicationDateDescending|ResponseDateAscending|ResponseDateDescending`. Omitted filters preserve source defaults
+- `publications` accepts repeated `publicationTypeIds` (resolved via `ukparl_lookup_reference` `topic: "publication_types"`), inclusive `publishedFrom` / `publishedTo` dates, and `sortOrder: PublicationDateAscending|PublicationDateDescending|ResponseDateAscending|ResponseDateDescending`. Omitted filters preserve source defaults. Pagination deduplicates leading duplicate rows across raw upstream windows, and `page.total` reflects the source's raw `totalResults` (which can count duplicate join rows on short or deduplicated pages)
 - `evidence` requires `businessId` and `evidenceType: written|oral`; `evidence_detail` and `evidence_document` require `evidenceId` and the same `evidenceType`. These IDs occupy separate written/oral namespaces. Records retain typed entities and `sourcePath` relationships, witnesses, organisations, dates, source state, and supplied document links. Publications remain separate reports, responses, and correspondence
 - `evidence_document` returns the evidence record plus `documentHtml`, the published Html rendition decoded verbatim (no text extraction), and `documentSource` for that request. A record with no Html rendition, or a document 404, stays `found: true` with a notice. No other mode downloads a file
 - Every file entity with a `fileDataFormat` carries `apiRoute`, a relative Committees API route that returns base64 JSON, not a public page; `url` stays as supplied, null when the source gives none. List items omit what every row repeats: committee-scoped publication items omit `committee`, and written-evidence items omit `committees` and `committeeBusiness`. The detail modes return them
@@ -158,8 +158,8 @@ Westminster records from the official UK Parliament Bills, Members, Commons and 
 
 ### `ukparl_search_interests` <sub>tool</sub>
 
-- Optional `categoryId` (from `ukparl_lookup_reference` `topic: "interest_categories"`), `memberId`, and inclusive `registeredFrom` / `registeredTo` / `publishedFrom` / `publishedTo` (`YYYY-MM-DD`, no implicit window); defaults to 10 records, capped at 20. No donor-name filter exists upstream — inspect returned `summary` and `fields`
-- Scope: House of Commons only (House of Lords interests remain in `ukparl_get_member` `section: "interests"`, `house: "lords"`) and one published edition per search. Omit `registerId` for the latest snapshot or select a dated edition from `ukparl_lookup_reference` with `topic: "registers"`. Expired entries can survive in earlier editions
+- Optional `categoryId` (from `ukparl_lookup_reference` `topic: "interest_categories"`), `memberId`, and inclusive `registeredFrom` / `registeredTo` / `publishedFrom` / `publishedTo` / `updatedFrom` / `updatedTo` (`YYYY-MM-DD`, no implicit window; `updatedFrom`/`updatedTo` filter updates to older declarations); defaults to 10 records, capped at 20. No donor-name filter exists upstream — inspect returned `summary` and `fields`
+- Scope: House of Commons only (House of Lords interests remain in `ukparl_get_member` `section: "interests"`, `house: "lords"`) and one published edition per search. Every search resolves and exposes `register: { id, publishedDate }` and `applied.registerId` / `applied.registerPublishedDate`, pinning default latest-edition continuations to that edition; pass `registerId` from `ukparl_lookup_reference` `topic: "registers"` for an earlier snapshot. Expired entries can survive in earlier editions
 - Returns `detailLevel: "complete"` records identical to the singular interest endpoint; child employment payments (categories `1` and `2`) appear as top-level items carrying `parentInterestId`
 
 ## Features
@@ -176,7 +176,7 @@ UK Parliament-specific:
 Agent-friendly output:
 
 - Provenance — source API, request URL, retrieval timestamp, and licence link accompany source records; `applied` reports effective selections and limits
-- Whole-record pagination — `page.returned`, `hasMore`, and `nextCursor` describe actually emitted records, with `total` only when known. The caller's `limit` sets the page size; a collection cursor resumes at its offset under any `limit`, while member voting's native-page cursors keep their 20-row page
+- Whole-record pagination — `page.returned`, `hasMore`, and `nextCursor` describe actually emitted records, with `total` only when known. The caller's `limit` sets the page size (clamped to per-call caps with a notice and `requestedLimit` by default, or rejected before I/O when `UKPARL_CLAMP_LIMITS=false`); collection cursors resume at their offset under any `limit`, and member voting slices native 20-row pages locally to `limit` (cap 20)
 - Lossless large records — `delivery: "full" | "outline" | "fragment"`; a record whose own JSON passes 24,000 UTF-8 bytes returns `contentPage` descriptors in replies that fit 24,000 bytes across both output surfaces, and repeating the original inputs plus each `contentCursor` reconstructs it exactly
 - Compact JSON — content renders complete values as reversible JSON blocks with clickable source links. An outline entry's optional `jsonValue` is complete JSON text you can decode directly; its `contentCursor` still retrieves the same value. Fragment sizes adapt to the response budget; concatenate their JSON text before decoding
 - Explicit recovery — `invalid_cursor` restarts a selection; `source_changed` restarts content retrieval after an upstream revision. An upstream 5xx is `http_server_error`, a spent call budget is `call_deadline_exceeded`, and data that fails its expected shape or contradicts its own totals is `upstream_contract_mismatch`; each tool's hint names its next step, including the narrower inputs that reduce upstream work where the tool has them. Search previews, missing records, and unavailable collections remain distinct
@@ -227,8 +227,9 @@ No API key is required. For Docker or a source build, see [Running the server](#
 | `STORAGE_PROVIDER_TYPE` | Storage backend: `in-memory`, `filesystem`, `supabase`, `cloudflare-kv/r2/d1`. | `in-memory` |
 | `OTEL_ENABLED` | Enable [OpenTelemetry](https://github.com/cyanheads/mcp-ts-core/tree/main/docs/telemetry). | `false` |
 | `MCP_USAGE_REPORTING` | **Off unless set to `true`.** Opt in to a daily summary of tool-call counts, failure types, and latency, sent to the server's author. Never includes argument values, results, or error messages. Respects `DO_NOT_TRACK`. See [Usage reports](#usage-reports). | unset (off) |
+| `UKPARL_CLAMP_LIMITS` | Clamp over-cap `limit` values with a notice, `ctx.log.info`, and the `ukparl.limit.clamped` counter (`true`), or advertise strict JSON Schema `maximum` values and reject over-cap values with `InvalidParams` before I/O (`false`). | `true` |
 
-See [`.env.example`](./.env.example) for the common framework overrides. There are no server-specific environment variables.
+See [`.env.example`](./.env.example) for common framework and server-specific overrides.
 
 ### Usage reports
 
@@ -281,8 +282,9 @@ The image defaults to HTTP transport, stateless sessions, and logs to `/var/log/
 
 | Directory | Purpose |
 |:---|:---|
+| `src/config` | Lazy server-specific environment configuration (`UKPARL_CLAMP_LIMITS`). |
 | `src/mcp-server/tools/definitions` | Twelve tool definitions (`*.tool.ts`). |
-| `src/services/parliament-http` | Fixed-origin transport, provenance, cursors, answering-body filter check, and lossless content delivery. |
+| `src/services/parliament-http` | Fixed-origin transport, provenance, cursors, shared paged directory reader, answering-body filter check, and lossless content delivery. |
 | `src/services/bills` | Bill search, scrutiny records, publications, and reference directories. |
 | `src/services/members` | Member discovery, profiles, biographies, interests, and voting history. |
 | `src/services/constituencies` | Constituency search, seat detail, representation history, and election results. |
