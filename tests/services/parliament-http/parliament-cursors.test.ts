@@ -2,7 +2,9 @@
  * @fileoverview Filter binding and native-page continuation tests.
  * @module tests/services/parliament-http/parliament-cursors.test
  */
-import { describe, expect, it } from 'vitest';
+import { createMockContext } from '@cyanheads/mcp-ts-core/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import {
   advanceCollectionCursor,
   CollectionCursorSchema,
@@ -14,10 +16,17 @@ import {
   DateSchema,
   HouseSchema,
   IdSchema,
+  limitInputSchema,
   numericHouse,
   optionalText,
+  resolveLimit,
   validateDateRange,
 } from '@/services/parliament-http/parliament-models.js';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  resetServerConfig();
+});
 
 const binding = {
   source: 'members',
@@ -104,6 +113,118 @@ describe('collection cursors', () => {
     expect(
       readCollectionCursor(encodeCursor({ ...valid, offset: 2147483647 }), binding).offset,
     ).toBe(2147483647);
+  });
+
+  it('validates pinned edition and windowed cursor fields only on tools that opt in', () => {
+    const interestsBinding = {
+      source: 'interests',
+      selector: 'search',
+      filters: { categoryId: '3' },
+      nativePageSize: 10,
+      requireEdition: true,
+    };
+    const editionCursor = encodeCursor({
+      ...readCollectionCursor(undefined, interestsBinding),
+      offset: 10,
+      edition: { id: '832', publishedDate: '2026-12-07' },
+    });
+    expect(readCollectionCursor(editionCursor, interestsBinding).edition).toEqual({
+      id: '832',
+      publishedDate: '2026-12-07',
+    });
+    // Missing edition fails on interests; edition fails on non-interests; mismatched editionId fails.
+    const missingEdition = encodeCursor({
+      ...readCollectionCursor(undefined, interestsBinding),
+      offset: 10,
+    });
+    expect(() => readCollectionCursor(missingEdition, interestsBinding)).toThrow(
+      expect.objectContaining({ data: expect.objectContaining({ reason: 'invalid_cursor' }) }),
+    );
+    expect(() =>
+      readCollectionCursor(editionCursor, { ...interestsBinding, editionId: '829' }),
+    ).toThrow(
+      expect.objectContaining({ data: expect.objectContaining({ reason: 'invalid_cursor' }) }),
+    );
+    expect(() =>
+      readCollectionCursor(
+        encodeCursor({
+          ...readCollectionCursor(undefined, binding),
+          edition: { id: '832', publishedDate: '2026-12-07' },
+        }),
+        binding,
+      ),
+    ).toThrow(
+      expect.objectContaining({ data: expect.objectContaining({ reason: 'invalid_cursor' }) }),
+    );
+
+    const pubBinding = {
+      source: 'committees',
+      selector: 'publications',
+      filters: { committeeId: '135', businessId: '4658' },
+      nativePageSize: 2,
+      allowWindowed: true,
+    };
+    const windowedToken = encodeCursor({
+      ...readCollectionCursor(undefined, pubBinding),
+      offset: 2,
+      lastRecordId: '14009',
+      windowTake: 2,
+      intraPageOffset: 1,
+    });
+    expect(readCollectionCursor(windowedToken, pubBinding)).toMatchObject({
+      offset: 2,
+      lastRecordId: '14009',
+      windowTake: 2,
+      intraPageOffset: 1,
+    });
+    // Non-windowed tool rejects windowed fields; intraPageOffset >= windowTake fails.
+    expect(() =>
+      readCollectionCursor(
+        encodeCursor({ ...readCollectionCursor(undefined, binding), lastRecordId: '14009' }),
+        binding,
+      ),
+    ).toThrow(
+      expect.objectContaining({ data: expect.objectContaining({ reason: 'invalid_cursor' }) }),
+    );
+    expect(() =>
+      readCollectionCursor(
+        encodeCursor({
+          ...readCollectionCursor(undefined, pubBinding),
+          windowTake: 2,
+          intraPageOffset: 2,
+        }),
+        pubBinding,
+      ),
+    ).toThrow(
+      expect.objectContaining({ data: expect.objectContaining({ reason: 'invalid_cursor' }) }),
+    );
+  });
+});
+
+describe('limit resolution and schema caps', () => {
+  it('clamps with info log by default and rejects with InvalidParams when UKPARL_CLAMP_LIMITS=false', () => {
+    const ctx = createMockContext();
+    const infoSpy = vi.spyOn(ctx.log, 'info');
+    expect(resolveLimit(10, 100, 'ukparl_search_bills', ctx)).toEqual({ limit: 10 });
+    expect(infoSpy).not.toHaveBeenCalled();
+
+    expect(resolveLimit(500, 100, 'ukparl_search_bills', ctx)).toEqual({
+      limit: 100,
+      requestedLimit: 500,
+    });
+    expect(infoSpy).toHaveBeenCalledWith(
+      'Clamped limit to per-call cap.',
+      expect.objectContaining({ tool: 'ukparl_search_bills', requestedLimit: 500, cap: 100 }),
+    );
+
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    expect(() => resolveLimit(500, 100, 'ukparl_search_bills', ctx)).toThrow(
+      expect.objectContaining({
+        data: expect.objectContaining({ field: 'limit', cap: 100, requestedLimit: 500 }),
+      }),
+    );
+    expect(limitInputSchema({ defaultLimit: 10, maxCap: 100 }).safeParse(101).success).toBe(false);
+    expect(limitInputSchema({ defaultLimit: 10, maxCap: 100 }).safeParse(100).success).toBe(true);
   });
 });
 

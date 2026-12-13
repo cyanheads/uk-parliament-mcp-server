@@ -2,8 +2,10 @@
  * @fileoverview Member discovery contracts across both MCP consumption paths.
  * @module tests/tools/ukparl-search-members.test
  */
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlSearchMembers } from '@/mcp-server/tools/definitions/ukparl-search-members.tool.js';
 import { disposeMembers } from '@/services/members/members-service.js';
 import {
@@ -20,6 +22,8 @@ import {
 import { renderedPayload, text } from './rendered-payload.js';
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  resetServerConfig();
   disposeMembers();
   disposeParliamentHttp();
 });
@@ -431,6 +435,202 @@ describe('ukparl_search_members', () => {
     expect(items[2]).toMatchObject({ memberId: '1081', id: 1081, latestParty: null });
     expect(items[2]).not.toHaveProperty('partyId');
     expect(items[2]).not.toHaveProperty('constituencyId');
+    for (const item of items) expect(item).not.toHaveProperty('asOfMembership');
     expect(renderedPayload(text(result)).items).toEqual(items);
+  });
+
+  it.each([
+    {
+      label: 'Fairfax between terms (2015-10-01)',
+      name: 'Fairfax of Cameron',
+      asOf: '2015-10-01',
+      expected: 'unconfirmed' as const,
+      row: {
+        id: 2760,
+        nameListAs: 'Fairfax of Cameron, L.',
+        nameDisplayAs: 'Lord Fairfax of Cameron',
+        nameFullTitle: 'The Lord Fairfax of Cameron',
+        nameAddressAs: '',
+        latestParty: null,
+        gender: 'M',
+        latestHouseMembership: {
+          membershipFrom: null,
+          membershipFromId: null,
+          house: null,
+          membershipStartDate: null,
+          membershipEndDate: null,
+          membershipEndReason: null,
+          membershipEndReasonNotes: null,
+          membershipEndReasonId: null,
+          membershipStatus: null,
+        },
+        thumbnailUrl: 'https://members-api.parliament.uk/api/Members/2760/Thumbnail',
+      },
+    },
+    {
+      label: 'Fairfax sitting (2015-11-27)',
+      name: 'Fairfax of Cameron',
+      asOf: '2015-11-27',
+      expected: 'confirmed' as const,
+      row: {
+        id: 2760,
+        nameListAs: 'Fairfax of Cameron, L.',
+        nameDisplayAs: 'Lord Fairfax of Cameron',
+        nameFullTitle: 'The Lord Fairfax of Cameron',
+        nameAddressAs: '',
+        latestParty: { id: 4, name: 'Conservative', abbreviation: 'Con' },
+        gender: 'M',
+        latestHouseMembership: {
+          membershipFrom: 'Excepted Hereditary',
+          membershipFromId: 10,
+          house: 2,
+          membershipStartDate: '2015-11-26T00:00:00',
+          membershipEndDate: '2026-04-29T00:00:00',
+          membershipStatus: null,
+        },
+        thumbnailUrl: 'https://members-api.parliament.uk/api/Members/2760/Thumbnail',
+      },
+    },
+    {
+      label: 'Blair former MP (2015-01-01)',
+      name: 'Tony Blair',
+      asOf: '2015-01-01',
+      expected: 'unconfirmed' as const,
+      row: {
+        id: 512,
+        nameListAs: 'Blair, Mr Tony',
+        nameDisplayAs: 'Mr Tony Blair',
+        nameFullTitle: 'Rt Hon Tony Blair',
+        nameAddressAs: '',
+        latestParty: null,
+        gender: 'M',
+        latestHouseMembership: {
+          membershipFrom: null,
+          membershipFromId: null,
+          house: null,
+          membershipStartDate: null,
+          membershipEndDate: null,
+          membershipStatus: null,
+        },
+      },
+    },
+    {
+      label: 'Churchill pre-entry (1950-01-01)',
+      name: 'Winston Churchill',
+      asOf: '1950-01-01',
+      expected: 'unconfirmed' as const,
+      row: {
+        id: 1081,
+        nameListAs: 'Churchill, Winston',
+        nameDisplayAs: 'Winston Churchill',
+        nameFullTitle: 'Winston Churchill',
+        nameAddressAs: '',
+        latestParty: null,
+        gender: 'M',
+        latestHouseMembership: {
+          membershipFrom: null,
+          membershipFromId: null,
+          house: null,
+          membershipStartDate: null,
+          membershipEndDate: null,
+          membershipStatus: null,
+        },
+      },
+    },
+    {
+      label: 'null latestHouseMembership wrapper',
+      name: 'Synthetic',
+      asOf: '2015-10-01',
+      expected: 'unconfirmed' as const,
+      row: member(77, 'Synthetic Member'),
+    },
+  ])(
+    'classifies $label as asOfMembership=$expected with 1 upstream request on both surfaces',
+    async ({ name, asOf, expected, row }) => {
+      const requests = installMembers(() => page([row], 1));
+      const result = await runToolContract(ukparlSearchMembers, { name, asOf });
+      expect(result.isError).not.toBe(true);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.pathname).toBe('/api/Members/SearchHistorical');
+      const output = ukparlSearchMembers.output.parse(result.structuredContent);
+      expect(output.items).toHaveLength(1);
+      expect(output.items![0]!.asOfMembership).toBe(expected);
+      expect(renderedPayload(text(result))).toEqual(
+        JSON.parse(JSON.stringify(result.structuredContent)),
+      );
+      const notice = String(Reflect.get(result.structuredContent!, 'notice'));
+      expect(notice).toContain(
+        'latestParty, latestHouseMembership and names are as they stood on asOf, not current values',
+      );
+      expect(notice).toContain('candidate');
+      if (expected === 'unconfirmed') {
+        expect(notice).toContain('unconfirmed');
+        expect(notice).toContain('houseMemberships');
+      } else {
+        expect(notice).not.toContain('houseMemberships');
+      }
+    },
+  );
+
+  it('preserves all rows, totalCount, and cursor pagination on mixed historical pages', async () => {
+    const smithRows = [
+      {
+        id: 727,
+        nameDisplayAs: 'Alick Buchanan-Smith',
+        latestParty: null,
+        latestHouseMembership: { house: null, membershipFrom: null, membershipFromId: null },
+      },
+      {
+        id: 2713,
+        nameDisplayAs: 'Lord Dixon-Smith',
+        latestParty: { id: 4, name: 'Conservative' },
+        latestHouseMembership: { house: 2, membershipFrom: 'Life peer', membershipFromId: 4 },
+      },
+      {
+        id: 152,
+        nameDisplayAs: 'Mr Iain Duncan Smith',
+        latestParty: { id: 4, name: 'Conservative' },
+        latestHouseMembership: {
+          house: 1,
+          membershipFrom: 'Chingford and Woodford Green',
+          membershipFromId: 3410,
+        },
+      },
+    ];
+    const requests = installMembers(() => page(smithRows, 37));
+    const result = await runToolContract(ukparlSearchMembers, {
+      name: 'Smith',
+      asOf: '2015-10-01',
+      limit: 3,
+    });
+    expect(result.isError).not.toBe(true);
+    expect(requests).toHaveLength(1);
+    const output = ukparlSearchMembers.output.parse(result.structuredContent);
+    expect(output.totalCount).toBe(37);
+    expect(output.page).toMatchObject({ returned: 3, total: 37, hasMore: true });
+    expect(output.page!.nextCursor).toEqual(expect.any(String));
+    expect(output.items!.map((item) => [item.memberId, item.asOfMembership])).toEqual([
+      ['727', 'unconfirmed'],
+      ['2713', 'confirmed'],
+      ['152', 'confirmed'],
+    ]);
+    expect(renderedPayload(text(result))).toEqual(
+      JSON.parse(JSON.stringify(result.structuredContent)),
+    );
+    const notice = String(Reflect.get(result.structuredContent!, 'notice'));
+    expect(notice).toContain('candidate');
+    expect(notice).toContain('houseMemberships');
+  });
+
+  it('rejects over-cap limit before I/O when UKPARL_CLAMP_LIMITS=false', async () => {
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const requests = installMembers(() => page([]));
+    const result = await runToolContract(ukparlSearchMembers, { limit: 21 });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams, message: expect.stringContaining('20') },
+    });
+    expect(requests).toEqual([]);
   });
 });

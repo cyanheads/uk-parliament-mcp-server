@@ -49,16 +49,28 @@ function repeatedObjectSchemas(schema: unknown, minBytes: number): string[] {
   return [...paths.values()].filter((found) => found.length > 1).map((found) => found.join(' = '));
 }
 
-it('advertises exactly twelve read-only Parliament tools and actionable instructions over MCP stdio', async () => {
+const SERVER_CWD = new URL('../../', import.meta.url);
+
+function baseServerEnv(overrides: Record<string, string | undefined> = {}) {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    MCP_TRANSPORT_TYPE: 'stdio',
+    MCP_LOG_LEVEL: 'error',
+    MCP_AUTH_MODE: 'none',
+    OTEL_SDK_DISABLED: 'true',
+  };
+  delete env.UKPARL_CLAMP_LIMITS;
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) delete env[key];
+    else env[key] = value;
+  }
+  return env;
+}
+
+function startStdioClient(envOverrides?: Record<string, string | undefined>) {
   const child = spawn('bun', ['run', 'src/index.ts'], {
-    cwd: new URL('../../', import.meta.url),
-    env: {
-      ...process.env,
-      MCP_TRANSPORT_TYPE: 'stdio',
-      MCP_LOG_LEVEL: 'error',
-      MCP_AUTH_MODE: 'none',
-      OTEL_SDK_DISABLED: 'true',
-    },
+    cwd: SERVER_CWD,
+    env: baseServerEnv(envOverrides),
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const lines = createInterface({ input: child.stdout });
@@ -112,6 +124,33 @@ it('advertises exactly twelve read-only Parliament tools and actionable instruct
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
     });
   };
+  const notifyInitialized = () => {
+    child.stdin.write(
+      `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`,
+    );
+  };
+  const close = async () => {
+    rejectPending(new Error('Registration test closed.'));
+    lines.close();
+    child.stdin.end();
+    if (child.exitCode === null && child.signalCode === null) {
+      const closed = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+      child.kill('SIGTERM');
+      const timer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }, 1000);
+      try {
+        await closed;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  };
+  return { request, notifyInitialized, close };
+}
+
+it('advertises exactly twelve read-only Parliament tools and actionable instructions over MCP stdio', async () => {
+  const client = startStdioClient();
   try {
     const initialized = z
       .object({
@@ -120,7 +159,7 @@ it('advertises exactly twelve read-only Parliament tools and actionable instruct
       })
       .parse(
         (
-          await request('initialize', {
+          await client.request('initialize', {
             protocolVersion: '2026-07-28',
             capabilities: {},
             clientInfo: { name: 'parliament-registration-test', version: '1.0.0' },
@@ -143,10 +182,8 @@ it('advertises exactly twelve read-only Parliament tools and actionable instruct
       'Open Parliament Licence',
     ])
       expect(initialized.instructions).toContain(term);
-    child.stdin.write(
-      `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`,
-    );
-    const { result: rawListing, raw: listingReply } = await request('tools/list', {});
+    client.notifyInitialized();
+    const { result: rawListing, raw: listingReply } = await client.request('tools/list', {});
     // Every client loads this reply before its first call; measure it as the wire carried it.
     expect(Buffer.byteLength(listingReply)).toBeLessThanOrEqual(320_000);
     const listing = z
@@ -227,7 +264,7 @@ it('advertises exactly twelve read-only Parliament tools and actionable instruct
       })
       .parse(
         (
-          await request('tools/call', {
+          await client.request('tools/call', {
             name: 'ukparl_lookup_reference',
             arguments: { topic: 'identifiers' },
           })
@@ -241,25 +278,91 @@ it('advertises exactly twelve read-only Parliament tools and actionable instruct
     // The published skill is served through createApp({ skills }); it is the only listed resource.
     const resources = z
       .object({ resources: z.array(z.object({ uri: z.string() })) })
-      .parse((await request('resources/list', {})).result);
+      .parse((await client.request('resources/list', {})).result);
     expect(resources.resources.map((resource) => resource.uri)).toEqual([
       'skill://uk-parliament-guide/SKILL.md',
     ]);
   } finally {
-    rejectPending(new Error('Registration test closed.'));
-    lines.close();
+    await client.close();
+  }
+});
+
+it('advertises strict JSON Schema maximum on limit across all twelve tools when UKPARL_CLAMP_LIMITS=false', async () => {
+  const client = startStdioClient({ UKPARL_CLAMP_LIMITS: 'false' });
+  try {
+    await client.request('initialize', {
+      protocolVersion: '2026-07-28',
+      capabilities: {},
+      clientInfo: { name: 'parliament-registration-test', version: '1.0.0' },
+    });
+    client.notifyInitialized();
+    const { result: rawListing } = await client.request('tools/list', {});
+    const listing = z
+      .object({
+        tools: z.array(
+          z.object({
+            name: z.string(),
+            inputSchema: z.object({
+              properties: z.object({
+                limit: z.object({ maximum: z.number().optional() }),
+              }),
+            }),
+          }),
+        ),
+      })
+      .parse(rawListing);
+    const actualMaximums = Object.fromEntries(
+      listing.tools.map((tool) => [tool.name, tool.inputSchema.properties.limit.maximum]),
+    );
+    expect(actualMaximums).toEqual({
+      ukparl_search_bills: 1800,
+      ukparl_get_bill: 800,
+      ukparl_search_questions: 500,
+      ukparl_search_statements: 1250,
+      ukparl_search_hansard: 100,
+      ukparl_get_committee: 800,
+      ukparl_search_members: 20,
+      ukparl_search_interests: 20,
+      ukparl_lookup_reference: 20,
+      ukparl_get_member: 50,
+      ukparl_get_constituency: 650,
+      ukparl_search_divisions: 1000,
+    });
+  } finally {
+    await client.close();
+  }
+});
+
+it('fails startup with exit code 1 and stderr naming UKPARL_CLAMP_LIMITS when UKPARL_CLAMP_LIMITS=invalid', async () => {
+  const child = spawn('bun', ['run', 'src/index.ts'], {
+    cwd: SERVER_CWD,
+    env: baseServerEnv({ UKPARL_CLAMP_LIMITS: 'invalid' }),
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  try {
+    const exitCode = await new Promise<number | null>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(`Server did not exit within 10000 ms: ${stderr}`));
+      }, 10_000);
+      child.once('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+      child.once('exit', (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+    });
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain('UKPARL_CLAMP_LIMITS');
+  } finally {
     child.stdin.end();
     if (child.exitCode === null && child.signalCode === null) {
-      const closed = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-      child.kill('SIGTERM');
-      const timer = setTimeout(() => {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      }, 1000);
-      try {
-        await closed;
-      } finally {
-        clearTimeout(timer);
-      }
+      child.kill('SIGKILL');
     }
   }
 });

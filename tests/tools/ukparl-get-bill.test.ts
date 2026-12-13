@@ -2,14 +2,16 @@
  * @fileoverview Selected Bills records, recovery and lossless delivery on both MCP surfaces.
  * @module tests/tools/ukparl-get-bill.test
  */
+import { z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlGetBill } from '@/mcp-server/tools/definitions/ukparl-get-bill.tool.js';
 import { disposeBillsService } from '@/services/bills/bills-service.js';
 import { digest, encodeCursor } from '@/services/parliament-http/parliament-cursors.js';
 import { disposeParliamentHttp } from '@/services/parliament-http/parliament-http-service.js';
-import { LICENCE_NOTICE } from '@/services/parliament-http/parliament-models.js';
+import { LICENCE_NOTICE, limitInputSchema } from '@/services/parliament-http/parliament-models.js';
 import {
   amendment,
   amendmentDetail,
@@ -96,6 +98,8 @@ async function reconstruct(selection: Selection, initial: Output): Promise<unkno
 afterEach(() => {
   disposeBillsService();
   disposeParliamentHttp();
+  resetServerConfig();
+  vi.unstubAllEnvs();
 });
 
 describe('ukparl_get_bill selected content', () => {
@@ -624,12 +628,12 @@ describe('ukparl_get_bill boundaries and recovery', () => {
       page: { total: 3, returned: 0, hasMore: false },
     });
     expect(renderedPayload(text(empty))).toMatchObject({ page: { hasMore: false } });
-    const capped = await runToolContract(ukparlGetBill, { ...selection, limit: 500 });
+    const capped = await runToolContract(ukparlGetBill, { ...selection, limit: 900 });
     expect(capped.structuredContent).toMatchObject({
-      applied: { limit: 100 },
-      requestedLimit: 500,
+      applied: { limit: 800 },
+      requestedLimit: 900,
     });
-    expect(requests.at(-1)!.searchParams.get('Take')).toBe('100');
+    expect(requests.at(-1)!.searchParams.get('Take')).toBe('800');
     expect(
       requests
         .filter((url) => url.pathname.endsWith('/Amendments'))
@@ -965,8 +969,8 @@ describe('ukparl_get_bill boundaries and recovery', () => {
     },
   );
 
-  it.each([101, 1000, Number.MAX_SAFE_INTEGER])(
-    'clamps nested read limit %s to 100 before workload and preserves licence plus actual count',
+  it.each([801, 1000, Number.MAX_SAFE_INTEGER])(
+    'clamps nested read limit %s to 800 before workload and preserves licence plus actual count',
     async (limit) => {
       const requests = installBills((url) =>
         url.pathname === '/api/v1/Bills/11' ? bill() : page([stage()], 1000),
@@ -978,31 +982,31 @@ describe('ukparl_get_bill boundaries and recovery', () => {
       });
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
-        applied: { limit: 100 },
+        applied: { limit: 800 },
         requestedLimit: limit,
         shown: 1,
         truncated: true,
-        cap: 100,
+        cap: 800,
         notice: expect.stringContaining(LICENCE_NOTICE),
       });
-      expect(text(result)).toContain(`Requested limit ${limit} is capped at 100.`);
-      expect(requests[1]?.searchParams.get('Take')).toBe('100');
+      expect(text(result)).toContain(`Requested limit ${limit} is capped at 800.`);
+      expect(requests[1]?.searchParams.get('Take')).toBe('800');
     },
   );
 
   it.each([
-    ['stages', 500, 100],
-    ['amendments', 500, 100],
-    ['motions', 500, 100],
-    ['publications', 500, 100],
-    ['stages', 100, 100],
-    ['publications', 100, 100],
+    ['stages', 900, 800],
+    ['amendments', 900, 800],
+    ['motions', 900, 800],
+    ['publications', 900, 800],
+    ['stages', 800, 800],
+    ['publications', 800, 800],
     ['stages', undefined, 20],
     ['publications', undefined, 20],
   ] as const)(
-    'serves %s limit %s as %s whole records under the 100 ceiling',
+    'serves %s limit %s as %s whole records under the 800 ceiling',
     async (section, limit, effective) => {
-      const rows = Array.from({ length: 150 }, (_, index) =>
+      const rows = Array.from({ length: 850 }, (_, index) =>
         section === 'stages'
           ? stage(101 + index)
           : section === 'amendments'
@@ -1026,26 +1030,79 @@ describe('ukparl_get_bill boundaries and recovery', () => {
       const output = ukparlGetBill.output.parse(result.structuredContent);
       expect(output.delivery).toBe('full');
       expect(output.items).toHaveLength(effective);
-      expect(output.page).toMatchObject({ returned: effective, total: 150, hasMore: true });
+      expect(output.page).toMatchObject({ returned: effective, total: 850, hasMore: true });
       expect(result.structuredContent).toMatchObject({
         applied: { limit: effective },
         truncated: true,
         shown: effective,
-        cap: 100,
+        cap: 800,
       });
       if (section !== 'publications')
         expect(requests.at(-1)!.searchParams.get('Take')).toBe(String(effective));
       if (limit !== undefined && limit > effective) {
         expect(result.structuredContent).toMatchObject({ requestedLimit: limit });
-        expect(text(result)).toContain(`Requested limit ${limit} is capped at 100.`);
+        expect(text(result)).toContain(`Requested limit ${limit} is capped at 800.`);
       } else expect(result.structuredContent).not.toHaveProperty('requestedLimit');
     },
   );
 
-  it('documents the 100 collection page-size ceiling', () => {
+  it('documents the 800 collection page-size ceiling and rejects invalid limits including unsafe integers', async () => {
     expect(ukparlGetBill.enrichment?.cap.description).toMatch(/ceiling/i);
     expect(ukparlGetBill.enrichment?.cap.description).not.toMatch(/effective/i);
-    expect(ukparlGetBill.input.shape.limit.description).toMatch(/default 20, cap 100/);
+    expect(ukparlGetBill.input.shape.limit.description).toMatch(/default 20, cap 800/);
+    const requests = installBills(() => bill());
+    for (const limit of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      const result = await runToolContract(ukparlGetBill, {
+        billId: '11',
+        section: 'stages',
+        limit,
+      });
+      expect(result.isError).toBe(true);
+    }
+    expect(requests).toHaveLength(0);
+  });
+
+  it('rejects limit above 800 on collections before I/O, preserves singular behavior, and advertises maximum 800 when UKPARL_CLAMP_LIMITS=false (#64)', async () => {
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const requests = installBills((url) =>
+      url.pathname === '/api/v1/Bills/11' ? bill() : page([stage()], 1000),
+    );
+    const rejected = await runToolContract(ukparlGetBill, {
+      billId: '11',
+      section: 'stages',
+      limit: 801,
+    });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(text(rejected)).toContain('at most 800');
+    expect(requests).toHaveLength(0);
+
+    const singularWithLimit = await runToolContract(ukparlGetBill, {
+      billId: '11',
+      section: 'overview',
+      limit: 900,
+    });
+    expect(singularWithLimit.structuredContent).toMatchObject({
+      error: { data: { reason: 'invalid_mode_arguments' } },
+    });
+    expect(requests).toHaveLength(0);
+
+    const allowed = await runToolContract(ukparlGetBill, {
+      billId: '11',
+      section: 'stages',
+      limit: 800,
+    });
+    expect(allowed.isError).not.toBe(true);
+    expect(requests[1]?.searchParams.get('Take')).toBe('800');
+
+    const strictSchema = z
+      .object({ maximum: z.number().optional(), default: z.number().optional() })
+      .parse(z.toJSONSchema(limitInputSchema({ maxCap: 800 })));
+    expect(strictSchema.maximum).toBe(800);
+    expect(strictSchema.default).toBeUndefined();
   });
 
   it('rejects filter-bound collection cursors before network', async () => {
@@ -1132,7 +1189,7 @@ describe('ukparl_get_bill oversized source content', () => {
           expect(Buffer.byteLength(JSON.stringify(result))).toBeGreaterThan(24_000);
         expect(result.structuredContent).toMatchObject({
           ...(output.page!.hasMore
-            ? { truncated: true, shown: output.items!.length, cap: 100 }
+            ? { truncated: true, shown: output.items!.length, cap: 800 }
             : {}),
           notice: expect.stringContaining(LICENCE_NOTICE),
         });
@@ -1167,7 +1224,7 @@ describe('ukparl_get_bill oversized source content', () => {
     expect(result.structuredContent).toMatchObject({
       shown: 1,
       truncated: true,
-      cap: 100,
+      cap: 800,
       notice: expect.stringContaining(LICENCE_NOTICE),
     });
     const reconstructed = await reconstruct(selection, output);

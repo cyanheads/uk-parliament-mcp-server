@@ -5,6 +5,7 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlSearchInterests } from '@/mcp-server/tools/definitions/ukparl-search-interests.tool.js';
 import {
   disposeInterests,
@@ -13,6 +14,7 @@ import {
 } from '@/services/interests/interests-service.js';
 import {
   advanceCollectionCursor,
+  encodeCursor,
   readCollectionCursor,
 } from '@/services/parliament-http/parliament-cursors.js';
 import {
@@ -28,6 +30,9 @@ import {
   nullRegistrationInterest,
   propertyInterest,
   register,
+  registersPage,
+  registerWithLinks,
+  updatedDonationInterest,
   visitInterest,
 } from '../services/interests/interests-fixtures.js';
 import { renderedPayload, text } from './rendered-payload.js';
@@ -47,8 +52,19 @@ function expectFailure(
   expect(result.structuredContent).toMatchObject({ error: { data: { reason } } });
   for (const term of ['ukparl_search_interests', ...terms]) expect(text(result)).toContain(term);
 }
-function paged(rows: unknown[]) {
+function paged(
+  rows: unknown[],
+  latest = registerWithLinks(832, '2026-12-07'),
+  editions: Record<string, unknown> = { '773': register(773, '2025-07-14'), '832': latest },
+) {
   return (url: URL) => {
+    if (url.pathname === '/api/v1/Registers') return registersPage([latest], 56, 0, 1);
+    if (url.pathname.startsWith('/api/v1/Registers/')) {
+      const id = url.pathname.slice('/api/v1/Registers/'.length);
+      return id in editions
+        ? editions[id]
+        : Response.json('Register was not found', { status: 404 });
+    }
     const skip = Number(url.searchParams.get('Skip'));
     const take = Number(url.searchParams.get('Take'));
     return interestsPage(rows.slice(skip, skip + take), rows.length, skip, take);
@@ -73,25 +89,35 @@ function installProduction(answer: () => Response | Promise<Response>) {
 afterEach(() => {
   disposeInterests();
   disposeParliamentHttp();
+  vi.unstubAllEnvs();
+  resetServerConfig();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 describe('ukparl_search_interests', () => {
-  it('passes the canonical edition ID, preserves provenance and binds the collection cursor', async () => {
+  it('passes the canonical edition ID, reports edition date, preserves provenance and pins the collection cursor', async () => {
     const { requests } = installInterests(
       paged([donationInterest(12800), donationInterest(12799)]),
     );
     const result = await run({ registerId: '0773', limit: 1 });
     const first = output(result);
     expect(result.structuredContent).toMatchObject({
-      applied: { snapshot: 'register_edition', registerId: '773' },
+      applied: {
+        snapshot: 'register_edition',
+        registerId: '773',
+        registerPublishedDate: '2025-07-14',
+      },
+      register: { id: '773', publishedDate: '2025-07-14' },
       filters: { registerId: '773' },
       items: [{ interestId: '12800' }],
       page: { returned: 1, total: 2, hasMore: true },
     });
     expect(first.source?.url).toContain('RegisterId=773');
-    expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Interests']);
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/v1/Registers/773',
+      '/api/v1/Interests',
+    ]);
     expect(renderedPayload(text(result))).toEqual(result.structuredContent);
     expect(text(result)).toContain('House of Commons only');
     const cursor = first.page?.nextCursor;
@@ -99,13 +125,24 @@ describe('ukparl_search_interests', () => {
     for (const registerId of [undefined, '511']) {
       expectFailure(await run({ registerId, cursor }), 'invalid_cursor', 'same filters');
     }
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(2);
     const continuation = output(await run({ registerId: '773', cursor }));
     expect(continuation.items?.map((item) => item.interestId)).toEqual(['12799']);
-    expect(requests.map((url) => url.searchParams.get('RegisterId'))).toEqual(['773', '773']);
+    expect(continuation.register).toEqual({ id: '773', publishedDate: '2025-07-14' });
+    // Continuation makes 0 register requests — only /api/v1/Interests.
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/v1/Registers/773',
+      '/api/v1/Interests',
+      '/api/v1/Interests',
+    ]);
+    expect(
+      requests
+        .filter((url) => url.pathname === '/api/v1/Interests')
+        .map((url) => url.searchParams.get('RegisterId')),
+    ).toEqual(['773', '773']);
   });
 
-  it('distinguishes an unknown edition from an empty result for a known edition on both surfaces', async () => {
+  it('distinguishes an unknown edition (1 request pre-search) from an empty result for a known edition on both surfaces', async () => {
     const { requests } = installInterests((url) => {
       if (url.pathname === '/api/v1/Registers/2000000000')
         return Response.json('Register was not found', { status: 404 });
@@ -113,7 +150,11 @@ describe('ukparl_search_interests', () => {
       return interestsPage([], 0);
     });
     const empty = await run({ registerId: '773', categoryId: '99999' });
-    expect(output(empty)).toMatchObject({ items: [], page: { total: 0, hasMore: false } });
+    expect(output(empty)).toMatchObject({
+      register: { id: '773', publishedDate: '2025-07-14' },
+      items: [],
+      page: { total: 0, hasMore: false },
+    });
     expect(renderedPayload(text(empty))).toEqual(empty.structuredContent);
     expect(text(empty)).toContain('topic=interest_categories');
     const unknown = await run({ registerId: '2000000000' });
@@ -125,29 +166,39 @@ describe('ukparl_search_interests', () => {
       },
     });
     expect(requests.map((url) => url.pathname)).toEqual([
-      '/api/v1/Interests',
       '/api/v1/Registers/773',
       '/api/v1/Interests',
       '/api/v1/Registers/2000000000',
     ]);
   });
 
-  it('preserves explicit-edition offset past the end without probing existence', async () => {
+  it('preserves explicit-edition offset past the end without probing registers', async () => {
     const { requests } = installInterests((url) =>
       interestsPage([], 2, Number(url.searchParams.get('Skip'))),
     );
     const cursor = advanceCollectionCursor(
-      readCollectionCursor(undefined, {
-        source: 'interests',
-        selector: 'search',
-        filters: { registerId: '773' },
-        nativePageSize: 20,
-      }),
+      {
+        ...readCollectionCursor(undefined, {
+          source: 'interests',
+          selector: 'search',
+          filters: { registerId: '773' },
+          nativePageSize: 20,
+        }),
+        edition: { id: '773', publishedDate: '2025-07-14' },
+      },
       25,
     );
     const result = await run({ registerId: '773', cursor, limit: 100 });
-    expect(output(result)).toMatchObject({ items: [], page: { total: 2, hasMore: false } });
-    expect(result.structuredContent).toMatchObject({ cap: 20, requestedLimit: 100 });
+    expect(output(result)).toMatchObject({
+      register: { id: '773', publishedDate: '2025-07-14' },
+      items: [],
+      page: { total: 2, hasMore: false },
+    });
+    expect(result.structuredContent).toMatchObject({
+      cap: 20,
+      requestedLimit: 100,
+      applied: { registerId: '773', registerPublishedDate: '2025-07-14' },
+    });
     expect(renderedPayload(text(result))).toEqual(result.structuredContent);
     expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Interests']);
     expect(requests[0]!.searchParams.get('Take')).toBe('20');
@@ -165,81 +216,152 @@ describe('ukparl_search_interests', () => {
     expect(requests).toHaveLength(0);
   });
 
-  it('maps every search filter to the allowlisted upstream query and echoes scope on both surfaces', async () => {
-    const { requests } = installInterests(() => interestsPage([donationInterest()], 1));
+  it('maps every search filter including updatedFrom/updatedTo to allowlisted upstream query and echoes edition on both surfaces', async () => {
+    const { requests } = installInterests((url) =>
+      url.pathname === '/api/v1/Registers'
+        ? registersPage([registerWithLinks(832, '2026-12-07')], 56, 0, 1)
+        : interestsPage([updatedDonationInterest()], 1),
+    );
     const result = await run({
       categoryId: '003',
-      memberId: '05176',
+      memberId: '05041',
       registeredFrom: '2024-07-04',
       registeredTo: '2026-11-30',
-      publishedFrom: '2024-07-04',
-      publishedTo: '2026-11-30',
+      publishedFrom: '2026-10-01',
+      publishedTo: '2026-10-31',
+      updatedFrom: '2026-11-01',
+      updatedTo: '2026-11-23',
       limit: 5,
     });
     const value = output(result);
-    expect(requests).toHaveLength(1);
-    expect(requests[0]!.origin).toBe('https://interests-api.parliament.uk');
-    expect(requests[0]!.pathname).toBe('/api/v1/Interests');
+    expect(requests).toHaveLength(2);
+    expect(requests[0]!.pathname).toBe('/api/v1/Registers');
     expect([...requests[0]!.searchParams]).toEqual([
+      ['Skip', '0'],
+      ['Take', '1'],
+    ]);
+    expect(requests[1]!.origin).toBe('https://interests-api.parliament.uk');
+    expect(requests[1]!.pathname).toBe('/api/v1/Interests');
+    expect([...requests[1]!.searchParams]).toEqual([
       ['CategoryId', '3'],
-      ['MemberId', '5176'],
+      ['MemberId', '5041'],
+      ['RegisterId', '832'],
       ['RegisteredFrom', '2024-07-04'],
       ['RegisteredTo', '2026-11-30'],
-      ['PublishedFrom', '2024-07-04'],
-      ['PublishedTo', '2026-11-30'],
+      ['PublishedFrom', '2026-10-01'],
+      ['PublishedTo', '2026-10-31'],
+      ['UpdatedFrom', '2026-11-01'],
+      ['UpdatedTo', '2026-11-23'],
       ['Skip', '0'],
       ['Take', '5'],
     ]);
-    expect(requests[0]!.searchParams.has('ExpandChildInterests')).toBe(false);
-    expect(requests[0]!.searchParams.has('RegisterId')).toBe(false);
+    expect(requests[1]!.searchParams.has('ExpandChildInterests')).toBe(false);
     const filters = {
       categoryId: '3',
-      memberId: '5176',
+      memberId: '5041',
       registeredFrom: '2024-07-04',
       registeredTo: '2026-11-30',
-      publishedFrom: '2024-07-04',
-      publishedTo: '2026-11-30',
+      publishedFrom: '2026-10-01',
+      publishedTo: '2026-10-31',
+      updatedFrom: '2026-11-01',
+      updatedTo: '2026-11-23',
     };
     expect(value.filters).toEqual(filters);
+    expect(value.register).toEqual({ id: '832', publishedDate: '2026-12-07' });
+    expect(value.items![0]).toMatchObject({
+      interestId: '17336',
+      publishedDate: '2026-10-26',
+      updatedDates: ['2026-11-11'],
+    });
     expect(result.structuredContent).toMatchObject({
       applied: {
         source: 'interests',
         house: 'commons',
         snapshot: 'latest_published_register',
+        registerId: '832',
+        registerPublishedDate: '2026-12-07',
         limit: 5,
         filters: '/filters',
         dateSemantics: 'inclusive calendar dates; no implicit date window',
       },
+      register: { id: '832', publishedDate: '2026-12-07' },
       total: 1,
       shown: 1,
       truncated: false,
       cap: 20,
     });
     expect(renderedPayload(text(result))).toEqual(result.structuredContent);
-    expect((result.structuredContent as { applied: object }).applied).not.toHaveProperty(
-      'registerId',
-    );
     for (const term of [
       'House of Commons only',
       'ukparl_get_member',
       'latest published register snapshot',
+      '832',
+      '2026-12-07',
       'Open Parliament Licence',
     ])
       expect(text(result)).toContain(term);
   });
 
+  it('pins default search continuations across newly published editions while fresh searches pick up the new edition', async () => {
+    let latest = registerWithLinks(832, '2026-12-07');
+    const byEdition: Record<string, unknown[]> = {
+      '832': [
+        donationInterest(17758, 'Edition 832 row 1'),
+        donationInterest(17759, 'Edition 832 row 2'),
+      ],
+      '833': [donationInterest(18001, 'Edition 833 row 1')],
+    };
+    const { requests } = installInterests((url) => {
+      if (url.pathname === '/api/v1/Registers') return registersPage([latest], 56, 0, 1);
+      const regId = url.searchParams.get('RegisterId') ?? '';
+      const rows = byEdition[regId] ?? [];
+      const skip = Number(url.searchParams.get('Skip'));
+      const take = Number(url.searchParams.get('Take'));
+      return interestsPage(rows.slice(skip, skip + take), rows.length, skip, take);
+    });
+
+    const page1 = output(await run({ limit: 1 }));
+    expect(page1.register).toEqual({ id: '832', publishedDate: '2026-12-07' });
+    expect(page1.items!.map((item) => item.interestId)).toEqual(['17758']);
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Registers', '/api/v1/Interests']);
+
+    // New edition 833 publishes before page 2 is fetched.
+    latest = registerWithLinks(833, '2026-12-21');
+    requests.length = 0;
+
+    const page2Result = await run({ limit: 1, cursor: page1.page!.nextCursor });
+    const page2 = output(page2Result);
+    expect(page2.register).toEqual({ id: '832', publishedDate: '2026-12-07' });
+    expect(page2.items!.map((item) => item.interestId)).toEqual(['17759']);
+    expect(page2Result.structuredContent).toMatchObject({
+      applied: {
+        snapshot: 'latest_published_register',
+        registerId: '832',
+        registerPublishedDate: '2026-12-07',
+      },
+    });
+    expect(
+      requests.map((url) => `${url.pathname}?RegisterId=${url.searchParams.get('RegisterId')}`),
+    ).toEqual(['/api/v1/Interests?RegisterId=832']);
+
+    // A fresh default search (no cursor) immediately picks up edition 833.
+    requests.length = 0;
+    const freshResult = await run({ limit: 1 });
+    const fresh = output(freshResult);
+    expect(fresh.register).toEqual({ id: '833', publishedDate: '2026-12-21' });
+    expect(fresh.items!.map((item) => item.interestId)).toEqual(['18001']);
+    expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Registers', '/api/v1/Interests']);
+  });
+
   it('preserves depth-2 VisitLocation[]/Donor[], Int/Boolean/Decimal currencyCode, parentInterestId, and registrationDate: null on both surfaces', async () => {
-    installInterests(() =>
-      interestsPage(
-        [
-          donationInterest(),
-          childPaymentInterest(),
-          visitInterest(),
-          propertyInterest(),
-          nullRegistrationInterest(),
-        ],
-        5,
-      ),
+    installInterests(
+      paged([
+        donationInterest(),
+        childPaymentInterest(),
+        visitInterest(),
+        propertyInterest(),
+        nullRegistrationInterest(),
+      ]),
     );
     const result = await run({ limit: 5 });
     const value = output(result);
@@ -297,14 +419,17 @@ describe('ukparl_search_interests', () => {
     { registeredFrom: '2026-02-30' },
     { publishedFrom: '2026-11-30', publishedTo: '2026-11-01' },
     { publishedTo: '2026-04-31' },
+    { updatedFrom: '2026-11-23', updatedTo: '2026-11-01' },
+    { updatedFrom: '2026-02-30' },
+    { updatedTo: '2026-04-31' },
   ])('rejects invalid or reversed dates %j as invalid_date_range before I/O', async (input) => {
-    const { requests } = installInterests(() => interestsPage([]));
+    const { requests } = installInterests(paged([]));
     const result = await run(input);
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({
       error: { code: JsonRpcErrorCode.InvalidParams },
     });
-    expectFailure(result, 'invalid_date_range', 'YYYY-MM-DD');
+    expectFailure(result, 'invalid_date_range', 'YYYY-MM-DD', 'updatedFrom/To');
     expect(requests).toEqual([]);
   });
 
@@ -313,10 +438,12 @@ describe('ukparl_search_interests', () => {
     { memberId: '2147483648' },
     { registeredFrom: '04/07/2024' },
     { publishedTo: 'not-a-date' },
+    { updatedFrom: '23/11/2026' },
+    { updatedTo: 'not-a-date' },
     { limit: 0 },
     { limit: -5 },
   ])('rejects malformed input %j in schema validation before I/O', async (input) => {
-    const { requests } = installInterests(() => interestsPage([]));
+    const { requests } = installInterests(paged([]));
     const result = await run(input);
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({
@@ -325,8 +452,8 @@ describe('ukparl_search_interests', () => {
     expect(requests).toEqual([]);
   });
 
-  it('defaults to 10 records and clamps over-cap limits to 20 with requestedLimit and notice', async () => {
-    const { requests } = installInterests(() => interestsPage([]));
+  it('defaults to 10 records, clamps over-cap limits to 20 with log/notice, and rejects when UKPARL_CLAMP_LIMITS=false', async () => {
+    const { requests } = installInterests(paged([]));
     const defaulted = await run();
     expect(output(defaulted)).toMatchObject({ items: [] });
     expect(requests.at(-1)!.searchParams.get('Take')).toBe('10');
@@ -343,6 +470,20 @@ describe('ukparl_search_interests', () => {
       expect(requests.at(-1)!.searchParams.get('Take')).toBe('20');
       expect(text(capped)).toContain(`Requested limit ${limit} is capped at 20.`);
     }
+
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const beforeStrict = requests.length;
+    const rejected = await run({ limit: 21 });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(requests).toHaveLength(beforeStrict);
+
+    const atCap = await run({ limit: 20 });
+    expect(output(atCap)).toMatchObject({ items: [] });
+    expect(requests).toHaveLength(beforeStrict + 2);
   });
 
   it('returns a full 20-record page at the cap and walks cursor pages cleanly', async () => {
@@ -368,12 +509,15 @@ describe('ukparl_search_interests', () => {
 
     // Past-end offset succeeds empty without inventing a nextCursor.
     const past = advanceCollectionCursor(
-      readCollectionCursor(undefined, {
-        source: 'interests',
-        selector: 'search',
-        filters: { categoryId: '3' },
-        nativePageSize: 10,
-      }),
+      {
+        ...readCollectionCursor(undefined, {
+          source: 'interests',
+          selector: 'search',
+          filters: { categoryId: '3' },
+          nativePageSize: 10,
+        }),
+        edition: { id: '832', publishedDate: '2026-12-07' },
+      },
       100,
     );
     const end = await run({ categoryId: '3', limit: 10, cursor: past });
@@ -384,44 +528,102 @@ describe('ukparl_search_interests', () => {
     expect(text(end)).toContain('topic=interest_categories');
   });
 
-  it('binds collection cursors to filters before I/O and resumes under a changed limit', async () => {
+  it('binds collection cursors to filters (including updatedFrom/To) and edition before I/O and resumes under a changed limit', async () => {
     const rows = Array.from({ length: 4 }, (_, index) => donationInterest(17000 + index));
     const { requests } = installInterests(paged(rows));
-    const first = output(await run({ categoryId: '3', limit: 1 }));
+    const first = output(
+      await run({
+        categoryId: '3',
+        updatedFrom: '2026-11-01',
+        updatedTo: '2026-11-23',
+        limit: 1,
+      }),
+    );
     const cursor = first.page!.nextCursor!;
 
     const foreign = advanceCollectionCursor(
       readCollectionCursor(undefined, {
         source: 'statements',
         selector: 'search',
-        filters: { categoryId: '3' },
+        filters: { categoryId: '3', updatedFrom: '2026-11-01', updatedTo: '2026-11-23' },
         nativePageSize: 1,
       }),
       1,
     );
+    const missingEdition = advanceCollectionCursor(
+      readCollectionCursor(undefined, {
+        source: 'interests',
+        selector: 'search',
+        filters: { categoryId: '3', updatedFrom: '2026-11-01', updatedTo: '2026-11-23' },
+        nativePageSize: 1,
+      }),
+      1,
+    );
+    const mismatchedEdition = encodeCursor({
+      ...readCollectionCursor(undefined, {
+        source: 'interests',
+        selector: 'search',
+        filters: { registerId: '773' },
+        nativePageSize: 1,
+      }),
+      offset: 1,
+      edition: { id: '832', publishedDate: '2026-12-07' },
+    });
     for (const input of [
       { cursor: 'bad!' },
-      { categoryId: '5', limit: 1, cursor },
-      { categoryId: '3', memberId: '5176', limit: 1, cursor },
-      { categoryId: '3', limit: 1, cursor: foreign },
+      { categoryId: '5', updatedFrom: '2026-11-01', updatedTo: '2026-11-23', limit: 1, cursor },
+      { categoryId: '3', updatedFrom: '2026-10-01', updatedTo: '2026-11-23', limit: 1, cursor },
+      {
+        categoryId: '3',
+        memberId: '5176',
+        updatedFrom: '2026-11-01',
+        updatedTo: '2026-11-23',
+        limit: 1,
+        cursor,
+      },
+      {
+        categoryId: '3',
+        updatedFrom: '2026-11-01',
+        updatedTo: '2026-11-23',
+        limit: 1,
+        cursor: foreign,
+      },
+      {
+        categoryId: '3',
+        updatedFrom: '2026-11-01',
+        updatedTo: '2026-11-23',
+        limit: 1,
+        cursor: missingEdition,
+      },
+      { registerId: '773', limit: 1, cursor: mismatchedEdition },
     ]) {
       const result = await run(input);
       expectFailure(result, 'invalid_cursor', 'same filters and no cursor or contentCursor');
     }
-    expect(requests).toHaveLength(1);
+    expect(requests).toHaveLength(2);
 
-    // Resuming with a different limit advances from the cursor offset.
-    const resumed = output(await run({ categoryId: '3', limit: 3, cursor }));
+    // Resuming with a different limit advances from the cursor offset with 0 register requests.
+    const resumed = output(
+      await run({
+        categoryId: '3',
+        updatedFrom: '2026-11-01',
+        updatedTo: '2026-11-23',
+        limit: 3,
+        cursor,
+      }),
+    );
     expect(resumed.items!.map((item) => item.interestId)).toEqual(['17001', '17002', '17003']);
     expect(resumed.page).toEqual({ returned: 3, total: 4, hasMore: false });
+    expect(requests).toHaveLength(3);
   });
 
   it('returns zero-hit guidance pointing to interest_categories and Commons/snapshot scope', async () => {
-    installInterests(() => interestsPage([], 0));
+    installInterests(paged([]));
     const result = await run({ categoryId: '999999' });
     const value = output(result);
     expect(value).toMatchObject({
       delivery: 'full',
+      register: { id: '832', publishedDate: '2026-12-07' },
       items: [],
       page: { returned: 0, total: 0, hasMore: false },
       guidance: expect.stringContaining('topic=interest_categories'),
@@ -431,8 +633,8 @@ describe('ukparl_search_interests', () => {
     expect(text(result)).toContain('ukparl_get_member');
   });
 
-  it('normalizes blank form fields to omitted filters', async () => {
-    const { requests } = installInterests(() => interestsPage([], 0));
+  it('normalizes blank form fields (including updatedFrom/updatedTo) to omitted filters', async () => {
+    const { requests } = installInterests(paged([]));
     const result = await run({
       categoryId: '',
       memberId: ' ',
@@ -440,24 +642,54 @@ describe('ukparl_search_interests', () => {
       registeredTo: '',
       publishedFrom: '',
       publishedTo: '',
+      updatedFrom: '',
+      updatedTo: ' ',
       cursor: '',
       contentCursor: '',
     });
     expect(output(result).filters).toEqual({});
-    expect(Object.fromEntries(requests[0]!.searchParams)).toEqual({ Skip: '0', Take: '10' });
+    expect(Object.fromEntries(requests[1]!.searchParams)).toEqual({
+      RegisterId: '832',
+      Skip: '0',
+      Take: '10',
+    });
   });
 
-  it('reconstructs an oversized interest record through bounded contentCursor pages and detects source_changed', async () => {
+  it('reconstructs an oversized interest record through bounded contentCursor pages, retains outline applied edition, and detects source_changed on edition drift', async () => {
     let summary = 'Oversized donation description 文🏛️ "quote" ``` '.repeat(700);
-    installInterests(() => interestsPage([donationInterest(17617, summary)], 1));
-    const input = { categoryId: '3', registerId: '773', limit: 1 };
-    const root = output(await run(input));
+    let latest = registerWithLinks(832, '2026-12-07');
+    installInterests((url) => {
+      if (url.pathname === '/api/v1/Registers') return registersPage([latest], 56, 0, 1);
+      if (url.pathname === '/api/v1/Registers/773') return register(773, '2025-07-14');
+      if (url.pathname === '/api/v1/Registers/511') return register(511, '2024-03-18');
+      return interestsPage([donationInterest(17617, summary)], 1);
+    });
+    const input = {
+      categoryId: '3',
+      registerId: '773',
+      updatedFrom: '2026-11-01',
+      updatedTo: '2026-11-23',
+      limit: 1,
+    };
+    const rootResult = await run(input);
+    const root = output(rootResult);
     expect(root.delivery).toBe('outline');
     expect(root.identity).toEqual({ interestId: '17617' });
-    for (const registerId of [undefined, '511']) {
+    expect(rootResult.structuredContent).toMatchObject({
+      applied: {
+        snapshot: 'register_edition',
+        registerId: '773',
+        registerPublishedDate: '2025-07-14',
+      },
+    });
+    for (const override of [
+      { registerId: undefined },
+      { registerId: '511' },
+      { updatedFrom: '2026-10-01' },
+    ]) {
       const rebound = await run({
         ...input,
-        registerId,
+        ...override,
         contentCursor: root.contentPage!.entries![0]!.contentCursor,
       });
       expectFailure(rebound, 'invalid_cursor', 'same filters');
@@ -498,6 +730,13 @@ describe('ukparl_search_interests', () => {
           ? await retrieve(entry.contentCursor)
           : JSON.parse(entry.jsonValue);
     expect(reconstructed).toMatchObject({
+      register: { id: '773', publishedDate: '2025-07-14' },
+      filters: {
+        categoryId: '3',
+        registerId: '773',
+        updatedFrom: '2026-11-01',
+        updatedTo: '2026-11-23',
+      },
       items: [{ interestId: '17617', summary, detailLevel: 'complete' }],
       page: { returned: 1, total: 1, hasMore: false },
     });
@@ -512,6 +751,29 @@ describe('ukparl_search_interests', () => {
       error: { code: JsonRpcErrorCode.Conflict, data: { reason: 'source_changed' } },
     });
     expectFailure(changed, 'source_changed', 'no contentCursor');
+
+    // Page-1 default search contentCursor triggers source_changed when a new edition publishes, even with identical item body.
+    summary = 'Oversized donation description 文🏛️ "quote" ``` '.repeat(700);
+    const defaultRootResult = await run({ categoryId: '3', limit: 1 });
+    const defaultRoot = output(defaultRootResult);
+    expect(defaultRoot.delivery).toBe('outline');
+    expect(defaultRootResult.structuredContent).toMatchObject({
+      applied: {
+        snapshot: 'latest_published_register',
+        registerId: '832',
+        registerPublishedDate: '2026-12-07',
+      },
+    });
+    latest = registerWithLinks(833, '2026-12-21');
+    const drifted = await run({
+      categoryId: '3',
+      limit: 1,
+      contentCursor: defaultRoot.contentPage!.entries![0]!.contentCursor,
+    });
+    expect(drifted.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.Conflict, data: { reason: 'source_changed' } },
+    });
+    expectFailure(drifted, 'source_changed', 'no contentCursor');
   });
 
   it.each([

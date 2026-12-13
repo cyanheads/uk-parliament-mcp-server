@@ -2,20 +2,24 @@
  * @fileoverview Bills discovery contracts across structured and formatted MCP consumption.
  * @module tests/tools/ukparl-search-bills.test
  */
+import { z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlSearchBills } from '@/mcp-server/tools/definitions/ukparl-search-bills.tool.js';
 import { disposeBillsService } from '@/services/bills/bills-service.js';
 import { digest, encodeCursor } from '@/services/parliament-http/parliament-cursors.js';
 import { disposeParliamentHttp } from '@/services/parliament-http/parliament-http-service.js';
-import { LICENCE_NOTICE } from '@/services/parliament-http/parliament-models.js';
+import { LICENCE_NOTICE, limitInputSchema } from '@/services/parliament-http/parliament-models.js';
 import { bill, installBills, page, withFullBillsQueue } from '../services/bills/bills-fixtures.js';
 import { renderedPayload, text } from './rendered-payload.js';
 
 afterEach(() => {
   disposeBillsService();
   disposeParliamentHttp();
+  resetServerConfig();
+  vi.unstubAllEnvs();
 });
 
 describe('ukparl_search_bills', () => {
@@ -67,12 +71,12 @@ describe('ukparl_search_bills', () => {
       page: { returned: 0, total: 3, hasMore: false },
     });
     expect(renderedPayload(text(empty))).toMatchObject({ page: { hasMore: false } });
-    const capped = await runToolContract(ukparlSearchBills, { ...selection, limit: 500 });
+    const capped = await runToolContract(ukparlSearchBills, { ...selection, limit: 2000 });
     expect(capped.structuredContent).toMatchObject({
-      applied: { limit: 100 },
-      requestedLimit: 500,
+      applied: { limit: 1800 },
+      requestedLimit: 2000,
     });
-    expect(requests.at(-1)!.searchParams.get('Take')).toBe('100');
+    expect(requests.at(-1)!.searchParams.get('Take')).toBe('1800');
     expect(
       requests.every(
         (url) =>
@@ -367,35 +371,35 @@ describe('ukparl_search_bills', () => {
     },
   );
 
-  it.each([101, 1000, Number.MAX_SAFE_INTEGER])(
-    'clamps safe read limit %s to 100 and composes licence/workload/continuation notices',
+  it.each([1801, 2500, Number.MAX_SAFE_INTEGER])(
+    'clamps safe read limit %s to 1800 and composes licence/workload/continuation notices',
     async (limit) => {
-      const requests = installBills(() => page([bill()], 1000));
+      const requests = installBills(() => page([bill()], 2000));
       const result = await runToolContract(ukparlSearchBills, { limit });
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
         requestedLimit: limit,
-        applied: { limit: 100 },
-        totalCount: 1000,
+        applied: { limit: 1800 },
+        totalCount: 2000,
         truncated: true,
         shown: 1,
-        cap: 100,
+        cap: 1800,
         notice: expect.stringContaining(LICENCE_NOTICE),
       });
-      expect(text(result)).toContain(`Requested limit ${limit} is capped at 100.`);
+      expect(text(result)).toContain(`Requested limit ${limit} is capped at 1800.`);
       expect(text(result)).toContain(LICENCE_NOTICE);
-      expect(requests[0]?.searchParams.get('Take')).toBe('100');
+      expect(requests[0]?.searchParams.get('Take')).toBe('1800');
     },
   );
 
   it.each([
     [undefined, 10],
     [1, 1],
-    [100, 100],
+    [1800, 1800],
   ])(
-    'serves limit %s as %s whole bills and reports the 100 ceiling as cap without a clamp notice',
+    'serves limit %s as %s whole bills and reports the 1800 ceiling as cap without a clamp notice',
     async (limit, effective) => {
-      const rows = Array.from({ length: 150 }, (_, index) => bill(11 + index));
+      const rows = Array.from({ length: 1850 }, (_, index) => bill(11 + index));
       const requests = installBills((url) =>
         page(
           rows.slice(
@@ -414,7 +418,7 @@ describe('ukparl_search_bills', () => {
         applied: { limit: effective },
         truncated: true,
         shown: effective,
-        cap: 100,
+        cap: 1800,
       });
       expect(result.structuredContent).not.toHaveProperty('requestedLimit');
       expect(text(result)).not.toContain('is capped at');
@@ -449,10 +453,11 @@ describe('ukparl_search_bills', () => {
     expect(outlined.provenance).toMatchObject({ api: 'bills', url: requests.at(-1)!.href });
   });
 
-  it('documents the 100 page-size ceiling and the inAmendableStage omission rule', () => {
+  it('documents the 1800 page-size ceiling, 49 stageIds bound and inAmendableStage omission rule', () => {
     expect(ukparlSearchBills.enrichment?.cap.description).toMatch(/ceiling/i);
     expect(ukparlSearchBills.enrichment?.cap.description).not.toMatch(/effective/i);
-    expect(ukparlSearchBills.input.shape.limit.description).toMatch(/default 10, cap 100/);
+    expect(ukparlSearchBills.input.shape.limit.description).toMatch(/default 10, cap 1800/);
+    expect(ukparlSearchBills.input.shape.stageIds.description).toMatch(/49/);
     expect(ukparlSearchBills.input.shape.inAmendableStage.description).toMatch(
       /false equals omission/,
     );
@@ -626,7 +631,7 @@ describe('ukparl_search_bills', () => {
         expect(output.delivery).toBe('full');
         expect(result.structuredContent).toMatchObject({
           ...(output.page!.hasMore
-            ? { shown: output.items!.length, truncated: true, cap: 100 }
+            ? { shown: output.items!.length, truncated: true, cap: 1800 }
             : {}),
           notice: expect.stringContaining(LICENCE_NOTICE),
         });
@@ -643,4 +648,133 @@ describe('ukparl_search_bills', () => {
       expect(ids).toEqual(['11', '12', '13', '14', '15']);
     },
   );
+
+  it('accepts 21 and all 49 stageIds (matching captured upstream 3,441 total) and rejects a 50th naming stageIds (#63)', async () => {
+    // Captured live from bills-api.parliament.uk/api/v1/Stages (49 stages) and /api/v1/Bills (21 stages -> 3,441).
+    const all49StageIds = Array.from({ length: 49 }, (_, index) => String(index + 1));
+    const repro21StageIds = [
+      '48',
+      '49',
+      '50',
+      '6',
+      '7',
+      '28',
+      '44',
+      '25',
+      '14',
+      '15',
+      '29',
+      '26',
+      '8',
+      '43',
+      '36',
+      '9',
+      '10',
+      '38',
+      '39',
+      '12',
+      '11',
+    ];
+    const allStageRecords = Array.from({ length: 50 }, (_, index) => index + 1)
+      .filter((id) => id !== 45)
+      .map((id) => ({ id, name: `Stage ${id}` }));
+    const capturedHit = {
+      billId: 3973,
+      shortTitle: 'A34 Slip Road Safety (East Ilsley and Beedon) Bill',
+      formerShortTitle: null,
+      currentHouse: 'Commons',
+      originatingHouse: 'Commons',
+      lastUpdate: '2025-09-16T17:08:18.2184786',
+      billWithdrawn: '2025-09-15T00:00:00',
+      isDefeated: false,
+      billTypeId: 5,
+      introducedSessionId: 39,
+      includedSessionIds: [39],
+      isAct: false,
+      currentStage: {
+        id: 19929,
+        stageId: 7,
+        sessionId: 39,
+        description: '2nd reading',
+        abbreviation: '2R',
+        house: 'Commons',
+        stageSittings: [
+          { id: 17032, stageId: 7, billStageId: 19929, billId: 3973, date: '2025-07-11T00:00:00' },
+        ],
+        sortOrder: 2,
+      },
+    };
+    const requests = installBills((url) => {
+      if (url.pathname === '/api/v1/Stages') return page(allStageRecords, allStageRecords.length);
+      const count = url.searchParams.getAll('BillStage').length;
+      return page([capturedHit], count === 21 ? 3441 : 4095);
+    });
+
+    const repro = await runToolContract(ukparlSearchBills, {
+      stageIds: repro21StageIds,
+      limit: 1,
+    });
+    expect(repro.isError).not.toBe(true);
+    expect(repro.structuredContent).toMatchObject({
+      applied: { stageIds: repro21StageIds, limit: 1 },
+      totalCount: 3441,
+      page: { returned: 1, total: 3441, hasMore: true },
+      items: [{ billId: '3973' }],
+    });
+    expect(renderedPayload(text(repro))).toMatchObject({
+      page: { total: 3441 },
+      items: [{ billId: '3973' }],
+    });
+    expect(requests.at(-1)!.searchParams.getAll('BillStage')).toEqual(repro21StageIds);
+
+    const valid49 = [...allStageRecords.map((record) => String(record.id))];
+    const full = await runToolContract(ukparlSearchBills, { stageIds: valid49, limit: 1 });
+    expect(full.isError).not.toBe(true);
+    expect(full.structuredContent).toMatchObject({
+      totalCount: 4095,
+      page: { total: 4095, returned: 1 },
+    });
+    expect(requests.at(-1)!.searchParams.getAll('BillStage')).toEqual(valid49);
+
+    const beforeInvalid = requests.length;
+    const fifty = await runToolContract(ukparlSearchBills, {
+      stageIds: [...all49StageIds, '50'],
+    });
+    expect(fifty.isError).toBe(true);
+    expect(fifty.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(text(fifty)).toContain('stageIds');
+    expect(requests).toHaveLength(beforeInvalid);
+
+    const twentyOneTypes = await runToolContract(ukparlSearchBills, {
+      billTypeIds: Array.from({ length: 21 }, (_, index) => String(index + 1)),
+    });
+    expect(twentyOneTypes.isError).toBe(true);
+    expect(text(twentyOneTypes)).toContain('billTypeIds');
+    expect(requests).toHaveLength(beforeInvalid);
+  });
+
+  it('rejects limit above 1800 before I/O and advertises maximum 1800 when UKPARL_CLAMP_LIMITS=false (#64)', async () => {
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const requests = installBills(() => page([bill()], 2000));
+    const rejected = await runToolContract(ukparlSearchBills, { limit: 1801 });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(text(rejected)).toContain('at most 1800');
+    expect(requests).toHaveLength(0);
+
+    const allowed = await runToolContract(ukparlSearchBills, { limit: 1800 });
+    expect(allowed.isError).not.toBe(true);
+    expect(requests[0]?.searchParams.get('Take')).toBe('1800');
+
+    const strictSchema = z
+      .object({ maximum: z.number().optional(), default: z.number().optional() })
+      .parse(z.toJSONSchema(limitInputSchema({ defaultLimit: 10, maxCap: 1800 })));
+    expect(strictSchema.maximum).toBe(1800);
+    expect(strictSchema.default).toBe(10);
+  });
 });

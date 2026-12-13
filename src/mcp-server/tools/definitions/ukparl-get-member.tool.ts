@@ -36,16 +36,17 @@ import {
   HouseSchema,
   IdSchema,
   LICENCE_NOTICE,
-  LimitSchema,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   type Source,
   SourceSchema,
 } from '@/services/parliament-http/parliament-models.js';
 
 /** Local histories page whole rows up to this ceiling. */
 const HISTORY_CAP = 50;
-/** Members Voting serves fixed native pages of this size; caller limit never changes it. */
+/** Members Voting serves fixed native pages of this size, sliced locally to honor caller limit. */
 const VOTING_PAGE_SIZE = 20;
 const SectionSchema = z
   .enum(['profile', 'roles', 'committee_seats', 'contact', 'interests', 'voting'])
@@ -137,10 +138,7 @@ const AppliedSchema = z.object({
   section: SectionSchema.describe('Selected subsection.'),
   category: BiographyCategorySchema.optional().describe('Selected biography category.'),
   house: z.string().optional().describe('Explicit chamber for interests or voting.'),
-  limit: z
-    .number()
-    .int()
-    .describe('Effective whole-item limit; voting always requests a native 20-row page.'),
+  limit: z.number().int().describe('Effective whole-item limit.'),
   source: z.string().describe('Selected official source namespace.'),
 });
 const MembershipContextSchema = CommitteeMemberSchema.omit({ committees: true })
@@ -169,7 +167,7 @@ interface Payload {
 /** Retrieve exactly one member subsection with complete, independently paged source data. */
 export const ukparlGetMember = tool('ukparl_get_member', {
   description:
-    'Retrieve a member profile, roles, committee seats, official contact information, registered interests or recorded voting history. Roles without category lists available biography categories; select category to page whole periods; representations and electionsContested rows include constituencyId for ukparl_get_constituency. Interests and voting require an explicit House. Committee person IDs differ from member IDs. Voting uses native 20-row pages and reports recorded lobby and teller facts, without lifetime participation metrics. Follow collection cursors with unchanged selectors; use contentCursor to reconstruct oversized records.',
+    'Retrieve a member profile, roles, committee seats, official contact information, registered interests or recorded voting history. Roles without category lists available biography categories; select category to page whole periods; representations and electionsContested rows include constituencyId for ukparl_get_constituency. Interests and voting require an explicit House. Committee person IDs differ from member IDs. Voting reads native 20-row pages sliced locally to limit (cap 20) and reports recorded lobby and teller facts, without lifetime participation metrics. Follow collection cursors with unchanged selectors; use contentCursor to reconstruct oversized records.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     memberId: IdSchema.describe('Members API decimal identifier from ukparl_search_members.'),
@@ -185,8 +183,8 @@ export const ukparlGetMember = tool('ukparl_get_member', {
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque whole-item collection continuation with unchanged selectors.',
     ),
-    limit: LimitSchema.default(20).describe(
-      'Requested whole rows; default 20, cap 50 for local histories. Voting uses native 20-row pages independently of limit.',
+    limit: limitInputSchema({ maxCap: HISTORY_CAP }).describe(
+      'Whole rows per call: default 20, cap 20 voting / 50 local histories.',
     ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Opaque same-selection lossless content continuation.',
@@ -224,20 +222,12 @@ export const ukparlGetMember = tool('ukparl_get_member', {
       .int()
       .optional()
       .describe('Actual requested source voting page, starting at one.'),
-    nativePageSize: z
-      .number()
-      .int()
-      .optional()
-      .describe('Native voting page size, independent of caller limit.'),
+    nativePageSize: z.number().int().optional().describe('Upstream native voting page size (20).'),
   }),
   enrichment: {
     applied: AppliedSchema.describe('Normalized selectors, source and effective workload.'),
     notice: z.string().describe('Licence, coverage and workload notices.'),
-    requestedLimit: z
-      .number()
-      .int()
-      .optional()
-      .describe('Caller limit when a cap or native-page rule applies.'),
+    requestedLimit: z.number().int().optional().describe('Caller limit when clamped to cap.'),
     truncated: z.boolean().optional().describe('Further whole collection items remain.'),
     shown: z
       .number()
@@ -248,9 +238,7 @@ export const ukparlGetMember = tool('ukparl_get_member', {
       .number()
       .int()
       .optional()
-      .describe(
-        'Page-size ceiling for the selected section: 50 for local histories, where a larger limit is clamped; the native 20 for voting.',
-      ),
+      .describe('Section page-size ceiling: 20 voting, 50 local histories.'),
   },
   enrichmentTrailer: {
     applied: { render: enrichmentField('applied') },
@@ -417,24 +405,7 @@ export const ukparlGetMember = tool('ukparl_get_member', {
   async handler(input, ctx) {
     const voting = input.section === 'voting';
     const cap = voting ? VOTING_PAGE_SIZE : HISTORY_CAP;
-    const limit = voting ? VOTING_PAGE_SIZE : Math.min(input.limit, HISTORY_CAP);
     const source = input.section === 'committee_seats' ? 'committees' : 'members';
-    const applied = {
-      memberId: input.memberId,
-      section: input.section,
-      category: input.category,
-      house: input.house,
-      limit,
-      source,
-    };
-    const notice = `${LICENCE_NOTICE}${voting ? ' Voting history preserves recorded lobby and teller facts. Native page size is 20; caller limit does not change the upstream page.' : input.section === 'interests' ? ' Registered interests reflect the selected source; historical register completeness is not guaranteed.' : input.section === 'contact' ? ' Published official contacts retain source descriptions and caveats; personal data is excluded from the Open Parliament Licence.' : ''}${!voting && input.limit > HISTORY_CAP ? ` Requested limit ${input.limit} is capped at ${HISTORY_CAP}.` : ''}`;
-    const changedLimit = voting || input.limit > HISTORY_CAP;
-    const enrichment = {
-      applied,
-      notice,
-      ...(changedLimit ? { requestedLimit: input.limit } : {}),
-    };
-    ctx.enrich(enrichment);
     const needsHouse = input.section === 'interests' || voting;
     const paged = input.section !== 'profile' && !(input.section === 'roles' && !input.category);
     const conflicts: string[] = [];
@@ -455,6 +426,23 @@ export const ukparlGetMember = tool('ukparl_get_member', {
           : 'cursor is unsupported for section=profile; omit cursor.',
       );
     if (conflicts.length) throw ctx.fail('invalid_mode_arguments', conflicts.join(' '));
+    const requested = input.limit ?? 20;
+    const { limit, requestedLimit } = resolveLimit(requested, cap, 'ukparl_get_member', ctx);
+    const applied = {
+      memberId: input.memberId,
+      section: input.section,
+      category: input.category,
+      house: input.house,
+      limit,
+      source,
+    };
+    const notice = `${LICENCE_NOTICE}${voting ? ' Voting history preserves recorded lobby and teller facts. Each call reads one native 20-row page sliced locally to limit.' : input.section === 'interests' ? ' Registered interests reflect the selected source; historical register completeness is not guaranteed.' : input.section === 'contact' ? ' Published official contacts retain source descriptions and caveats; personal data is excluded from the Open Parliament Licence.' : ''}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${cap}.` : ''}`;
+    const enrichment = {
+      applied,
+      notice,
+      ...(requestedLimit !== undefined ? { requestedLimit } : {}),
+    };
+    ctx.enrich(enrichment);
     const selection = {
       memberId: input.memberId,
       section: input.section,
@@ -468,7 +456,7 @@ export const ukparlGetMember = tool('ukparl_get_member', {
       source,
       selector: input.section,
       filters,
-      nativePageSize: limit,
+      nativePageSize: voting ? VOTING_PAGE_SIZE : limit,
     });
     const cursor = voting
       ? {
@@ -567,7 +555,8 @@ export const ukparlGetMember = tool('ukparl_get_member', {
         payload.guidance =
           'Use divisionId with this explicit House in ukparl_search_divisions mode=detail or voters. Neither lobby flag alone establishes abstention.';
         total = result.data.totalResults;
-        rows = (result.data.items ?? []).slice(cursor.offset % VOTING_PAGE_SIZE).map((item) => {
+        const intraOffset = cursor.offset % VOTING_PAGE_SIZE;
+        rows = (result.data.items ?? []).slice(intraOffset, intraOffset + limit).map((item) => {
           if (!item.value)
             throw ctx.fail(
               'upstream_contract_mismatch',

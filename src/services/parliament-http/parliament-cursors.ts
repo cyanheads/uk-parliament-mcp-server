@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { z } from '@cyanheads/mcp-ts-core';
 import { invalidParams } from '@cyanheads/mcp-ts-core/errors';
-import type { Page } from './parliament-models.js';
+import { DateSchema, IdSchema, type Page } from './parliament-models.js';
 
 function canonical(value: unknown, omitRetrieval: boolean): unknown {
   if (Array.isArray(value)) return value.map((item) => canonical(item, omitRetrieval));
@@ -29,7 +29,15 @@ export function digest(value: unknown, omitRetrieval = false): string {
 export function invalidCursor(): never {
   throw invalidParams('Cursor does not match this selection.', { reason: 'invalid_cursor' });
 }
-/** Strict collection cursor keeps native-page remainders without losing rows. */
+/** Pinned register edition carried on `ukparl_search_interests` collection cursors. */
+const CursorEditionSchema = z
+  .object({
+    id: IdSchema,
+    publishedDate: DateSchema,
+  })
+  .strict();
+
+/** Strict collection cursor keeps native-page, raw-window, and edition continuation state safely. */
 export const CollectionCursorSchema = z
   .object({
     v: z.literal(1),
@@ -41,6 +49,9 @@ export const CollectionCursorSchema = z
     nativePage: z.number().int().positive().optional(),
     nativePageSize: z.number().int().positive(),
     intraPageOffset: z.number().int().nonnegative().optional(),
+    lastRecordId: IdSchema.optional(),
+    windowTake: z.number().int().positive().max(2147483647).optional(),
+    edition: CursorEditionSchema.optional(),
   })
   .strict();
 /** Parsed collection cursor. */
@@ -83,7 +94,15 @@ export function decodeCursor<T extends z.ZodType>(value: string, schema: T): z.i
  */
 export function readCollectionCursor(
   value: string | undefined,
-  binding: { source: string; selector: string; filters: unknown; nativePageSize: number },
+  binding: {
+    allowWindowed?: boolean;
+    editionId?: string;
+    filters: unknown;
+    nativePageSize: number;
+    requireEdition?: boolean;
+    selector: string;
+    source: string;
+  },
 ): CollectionCursor {
   const expected = {
     source: binding.source,
@@ -93,11 +112,20 @@ export function readCollectionCursor(
   };
   if (!value) return { v: 1, ...expected, offset: 0 };
   const cursor = decodeCursor(value, CollectionCursorSchema);
+  const hasWindowState = cursor.lastRecordId !== undefined || cursor.windowTake !== undefined;
+  const intraLimit = cursor.windowTake ?? cursor.nativePageSize;
   if (
     cursor.source !== expected.source ||
     cursor.selector !== expected.selector ||
     cursor.filters !== expected.filters ||
-    (cursor.intraPageOffset !== undefined && cursor.intraPageOffset >= cursor.nativePageSize) ||
+    (hasWindowState && !binding.allowWindowed) ||
+    (cursor.windowTake !== undefined && cursor.nativePage !== undefined) ||
+    (cursor.edition !== undefined && !binding.requireEdition) ||
+    (binding.requireEdition && cursor.edition === undefined) ||
+    (binding.editionId !== undefined &&
+      cursor.edition !== undefined &&
+      cursor.edition.id !== binding.editionId) ||
+    (cursor.intraPageOffset !== undefined && cursor.intraPageOffset >= intraLimit) ||
     (cursor.nativePage !== undefined &&
       (cursor.nativePageSize !== expected.nativePageSize ||
         cursor.offset !==

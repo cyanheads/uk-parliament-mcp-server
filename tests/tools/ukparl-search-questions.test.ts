@@ -6,6 +6,7 @@ import { z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlSearchQuestions } from '@/mcp-server/tools/definitions/ukparl-search-questions.tool.js';
 import { disposeMembers } from '@/services/members/members-service.js';
 import {
@@ -72,6 +73,8 @@ async function reconstruct(input: Record<string, unknown>, cursor: string): Prom
       : Object.fromEntries(children);
 }
 afterEach(() => {
+  vi.unstubAllEnvs();
+  resetServerConfig();
   disposeQuestions();
   disposeMembers();
   disposeParliamentHttp();
@@ -172,7 +175,7 @@ describe('ukparl_search_questions', () => {
       filters: selection,
       items: [],
       page: { total: 0, returned: 0, hasMore: false },
-      cap: 100,
+      cap: 500,
     });
     expect(text(first)).toContain('No questions matched');
     const cursor = advanceCollectionCursor(
@@ -223,7 +226,7 @@ describe('ukparl_search_questions', () => {
     expect(valid.isError).not.toBe(true);
     expect(text(valid)).toContain('ukparl_search_questions');
   });
-  it.each(['tabledFrom', 'tabledTo', 'answeredFrom', 'answeredTo'])(
+  it.each(['tabledFrom', 'tabledTo', 'answeredFrom', 'answeredTo', 'correctedFrom', 'correctedTo'])(
     'advertises the YYYY-MM-DD pattern for %s',
     (field) => {
       const schema = z.toJSONSchema(ukparlSearchQuestions.input, {
@@ -237,7 +240,7 @@ describe('ukparl_search_questions', () => {
     },
   );
 
-  it.each(['tabledFrom', 'tabledTo', 'answeredFrom', 'answeredTo'])(
+  it.each(['tabledFrom', 'tabledTo', 'answeredFrom', 'answeredTo', 'correctedFrom', 'correctedTo'])(
     'rejects syntactically invalid %s in input validation before I/O',
     async (field) => {
       const { requests } = installQuestions(() => page([]));
@@ -499,11 +502,11 @@ describe('ukparl_search_questions', () => {
     expect(result.structuredContent).toMatchObject({
       items: [],
       requestedLimit: Number.MAX_SAFE_INTEGER,
-      cap: 100,
+      cap: 500,
       page: { returned: 0, total: 0, hasMore: false },
     });
-    expect(requests[0]!.searchParams.get('take')).toBe('100');
-    expect(text(result)).toContain('capped at 100');
+    expect(requests[0]!.searchParams.get('take')).toBe('500');
+    expect(text(result)).toContain('capped at 500');
     expect(text(result)).toContain('ukparl_search_questions');
   });
   it('validates complete references and normalizes duplicate answering-body IDs to repeated upstream keys', async () => {
@@ -678,25 +681,25 @@ describe('ukparl_search_questions', () => {
       page: { returned: 5, total: 8, hasMore: true },
       applied: { limit: 5 },
       shown: 5,
-      cap: 100,
+      cap: 500,
     });
     const ids = first.output.items!.map((row) => row.questionId);
     // A raised limit resumes at offset 5; the oversized leading record is served alone.
     const cursor = first.output.page!.nextCursor!;
-    const outlined = await run({ limit: 100, cursor });
+    const outlined = await run({ limit: 500, cursor });
     expect(outlined.isError).not.toBe(true);
     expect(requests.at(-1)!.searchParams.get('skip')).toBe('5');
-    expect(requests.at(-1)!.searchParams.get('take')).toBe('100');
+    expect(requests.at(-1)!.searchParams.get('take')).toBe('500');
     const root = ukparlSearchQuestions.output.parse(outlined.structuredContent);
     expect(root).toMatchObject({
       delivery: 'outline',
       identity: { questionId: '706' },
       collectionPage: { returned: 1, total: 8, hasMore: true },
     });
-    expect(outlined.structuredContent).toMatchObject({ shown: 1, truncated: true, cap: 100 });
+    expect(outlined.structuredContent).toMatchObject({ shown: 1, truncated: true, cap: 500 });
     const rebuilt: Record<string, unknown> = {};
     for (const entry of root.contentPage!.entries!)
-      rebuilt[entry.path.slice(1)] = await reconstruct({ limit: 100, cursor }, entry.contentCursor);
+      rebuilt[entry.path.slice(1)] = await reconstruct({ limit: 500, cursor }, entry.contentCursor);
     expect(rebuilt).toMatchObject({
       items: [{ questionId: '706', answerText: oversized, detailLevel: 'summary' }],
       page: root.collectionPage,
@@ -704,10 +707,10 @@ describe('ukparl_search_questions', () => {
     expect(rebuilt.items).toHaveLength(1);
     expect((rebuilt.items as object[])[0]).not.toHaveProperty('source');
     ids.push('706');
-    const rest = await full({ limit: 100, cursor: root.collectionPage!.nextCursor }, 6, 100);
+    const rest = await full({ limit: 500, cursor: root.collectionPage!.nextCursor }, 6, 500);
     expect(rest.result.structuredContent).toMatchObject({
       page: { returned: 2, total: 8, hasMore: false },
-      cap: 100,
+      cap: 500,
     });
     ids.push(...rest.output.items!.map((row) => row.questionId));
     expect(ids).toEqual(['701', '702', '703', '704', '705', '706', '707', '708']);
@@ -917,4 +920,197 @@ describe('ukparl_search_questions', () => {
       expect(text(result)).not.toContain('No questions matched');
     },
   );
+
+  it('supports correctedFrom/correctedTo filters on both surfaces, validates dates/modes, binds cursors, and omits the holding-reply notice', async () => {
+    const bigAnswer = '<p>Corrected answer HTML 文</p>'.repeat(1800);
+    const { requests } = installQuestions((url) => {
+      if (url.pathname.endsWith('/701')) return item();
+      if (url.searchParams.get('uIN') === 'BIG')
+        return page([{ ...question(701, bigAnswer), answerIsHolding: true }], 1);
+      return page([{ ...question(1753573), uin: '22633', answerIsHolding: true }], 2);
+    });
+
+    const ok = await run({
+      uin: '22633',
+      correctedFrom: '2025-01-31',
+      correctedTo: '2025-01-31',
+      limit: 1,
+    });
+    expect(ok.isError).not.toBe(true);
+    expect(requests[0]!.searchParams.get('correctedWhenFrom')).toBe('2025-01-31');
+    expect(requests[0]!.searchParams.get('correctedWhenTo')).toBe('2025-01-31');
+    expect(ok.structuredContent).toMatchObject({
+      filters: { uin: '22633', correctedFrom: '2025-01-31', correctedTo: '2025-01-31' },
+    });
+    expect(renderedPayload(text(ok))).toMatchObject({
+      filters: { uin: '22633', correctedFrom: '2025-01-31', correctedTo: '2025-01-31' },
+    });
+    // Correction dates alone must NOT trigger the holding-reply notice even when answerIsHolding is true.
+    expect(text(ok)).not.toContain('holding reply counts as answered');
+
+    // Collection cursor binds correctedFrom/correctedTo.
+    const nextCursor = ukparlSearchQuestions.output.parse(ok.structuredContent).page!.nextCursor!;
+    const beforeCursor = requests.length;
+    for (const change of [{ correctedFrom: '2025-01-30' }, { correctedTo: '2025-02-01' }]) {
+      const rebound = await run({
+        uin: '22633',
+        correctedFrom: '2025-01-31',
+        correctedTo: '2025-01-31',
+        ...change,
+        limit: 1,
+        cursor: nextCursor,
+      });
+      expect(rebound.structuredContent).toMatchObject({
+        error: { data: { reason: 'invalid_cursor' } },
+      });
+    }
+    expect(requests).toHaveLength(beforeCursor);
+
+    // Content cursor binds correctedFrom/correctedTo.
+    const outlined = await run({
+      uin: 'BIG',
+      correctedFrom: '2025-01-31',
+      correctedTo: '2025-01-31',
+    });
+    const contentCursor = ukparlSearchQuestions.output.parse(outlined.structuredContent)
+      .contentPage!.entries![0]!.contentCursor;
+    const reboundContent = await run({
+      uin: 'BIG',
+      correctedFrom: '2025-01-30',
+      correctedTo: '2025-01-31',
+      contentCursor,
+    });
+    expect(reboundContent.structuredContent).toMatchObject({
+      error: { data: { reason: 'invalid_cursor' } },
+    });
+
+    // Impossible/reversed correction dates fail invalid_date_range before I/O.
+    const beforeDates = requests.length;
+    for (const badDates of [
+      { correctedFrom: '2025-02-29' },
+      { correctedFrom: '2025-02-10', correctedTo: '2025-02-01' },
+    ]) {
+      const res = await run(badDates);
+      expect(res.structuredContent).toMatchObject({
+        error: { data: { reason: 'invalid_date_range' } },
+      });
+    }
+    // mode=detail rejects non-blank correctedFrom/correctedTo and omits blank strings.
+    for (const field of ['correctedFrom', 'correctedTo']) {
+      const badDetail = await run({ mode: 'detail', questionId: '701', [field]: '2025-01-31' });
+      expect(badDetail.structuredContent).toMatchObject({
+        error: { data: { reason: 'invalid_mode_arguments' } },
+      });
+    }
+    expect(requests).toHaveLength(beforeDates);
+
+    const blankDetail = await run({
+      mode: 'detail',
+      questionId: '701',
+      correctedFrom: '  ',
+      correctedTo: '',
+    });
+    expect(blankDetail.isError).not.toBe(true);
+    expect(requests).toHaveLength(beforeDates + 1);
+  });
+
+  it('accepts up to 51 answeringBodyIds, rejects a 52nd naming answeringBodyIds, and preserves unknown_reference_id diagnostics', async () => {
+    expect(ukparlSearchQuestions.input.shape.answeringBodyIds.description).toContain('Up to 51');
+    const all51 = Array.from({ length: 51 }, (_, index) => String(index + 1));
+    const { requests } = installQuestions((url) =>
+      url.hostname.startsWith('members-')
+        ? all51.map((id) => ({ id: Number(id), name: `Body ${id}` }))
+        : page([question()], 1),
+    );
+
+    const ok51 = await run({ answeringBodyIds: all51, limit: 1 });
+    expect(ok51.isError).not.toBe(true);
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/Reference/AnsweringBodies',
+      '/api/writtenquestions/questions',
+    ]);
+    expect(requests[1]!.searchParams.getAll('answeringBodies')).toEqual(all51);
+
+    const before52 = requests.length;
+    const bad52 = await run({ answeringBodyIds: [...all51, '52'] });
+    expect(bad52.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(text(bad52)).toContain('answeringBodyIds');
+    expect(requests).toHaveLength(before52);
+
+    const unknownIn51 = await run({ answeringBodyIds: [...all51.slice(0, 50), '99999'] });
+    expect(unknownIn51.structuredContent).toMatchObject({
+      error: { data: { reason: 'unknown_reference_id' } },
+    });
+    expect(text(unknownIn51)).toContain('answeringBodyIds 99999');
+  });
+
+  it('serves limit=500 whole, clamps limit=501 by default, and rejects limit=501 with strict JSON Schema maximum when UKPARL_CLAMP_LIMITS=false', async () => {
+    expect(ukparlSearchQuestions.input.shape.limit.description).toMatch(/default 10, cap 500/);
+    const rows = Array.from({ length: 505 }, (_, index) => ({
+      ...question(1000 + index, 'Short answer'),
+      attachments: [],
+    }));
+    const { requests } = installQuestions((url) => {
+      const skip = Number(url.searchParams.get('skip'));
+      const take = Number(url.searchParams.get('take'));
+      return page(rows.slice(skip, skip + take), rows.length);
+    });
+
+    const atCap = await run({ limit: 500 });
+    expect(atCap.isError).not.toBe(true);
+    expect(ukparlSearchQuestions.output.parse(atCap.structuredContent).items).toHaveLength(500);
+    expect(atCap.structuredContent).toMatchObject({
+      applied: { limit: 500 },
+      cap: 500,
+      shown: 500,
+      truncated: true,
+    });
+    expect(atCap.structuredContent).not.toHaveProperty('requestedLimit');
+
+    const clamped = await run({ limit: 501 });
+    expect(clamped.isError).not.toBe(true);
+    expect(clamped.structuredContent).toMatchObject({
+      applied: { limit: 500 },
+      requestedLimit: 501,
+      cap: 500,
+    });
+    expect(text(clamped)).toContain('Requested limit 501 is capped at 500.');
+
+    const ctx = createMockContext({ errors: ukparlSearchQuestions.errors });
+    const infoSpy = vi.spyOn(ctx.log, 'info');
+    await ukparlSearchQuestions.handler(ukparlSearchQuestions.input.parse({ limit: 501 }), ctx);
+    expect(infoSpy).toHaveBeenCalledWith('Clamped limit to per-call cap.', {
+      tool: 'ukparl_search_questions',
+      requestedLimit: 501,
+      cap: 500,
+    });
+
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const beforeStrict = requests.length;
+    const rejected = await run({ limit: 501 });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(text(rejected)).toContain('500');
+    expect(requests).toHaveLength(beforeStrict);
+
+    const allowed = await run({ limit: 500 });
+    expect(allowed.isError).not.toBe(true);
+
+    // Fresh import under UKPARL_CLAMP_LIMITS=false advertises maximum: 500 and keeps limit optional for detail.
+    vi.resetModules();
+    const { ukparlSearchQuestions: strictTool } = await import(
+      '@/mcp-server/tools/definitions/ukparl-search-questions.tool.js'
+    );
+    const strictSchema = z.toJSONSchema(strictTool.input, {
+      io: 'input',
+      target: 'draft-2020-12',
+    });
+    expect(strictSchema.properties?.limit).toMatchObject({ maximum: 500 });
+    expect(strictTool.input.parse({ mode: 'detail', questionId: '701' }).limit).toBeUndefined();
+  });
 });

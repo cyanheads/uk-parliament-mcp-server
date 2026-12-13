@@ -2,8 +2,10 @@
  * @fileoverview Selected member contracts through real services and synthetic HTTP.
  * @module tests/tools/ukparl-get-member.test
  */
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlGetMember } from '@/mcp-server/tools/definitions/ukparl-get-member.tool.js';
 import { BiographyCategorySchema } from '@/services/members/member-models.js';
 import { disposeMembers } from '@/services/members/members-service.js';
@@ -125,6 +127,8 @@ function expectContractMismatch(result: Awaited<ReturnType<typeof runToolContrac
   expect(text(result)).toContain('(reason upstream_contract_mismatch · not retryable)');
 }
 afterEach(() => {
+  vi.unstubAllEnvs();
+  resetServerConfig();
   disposeMembers();
   disposeParliamentHttp();
 });
@@ -657,14 +661,120 @@ describe('ukparl_get_member', () => {
       'Repeat ukparl_get_member with original selectors and any collection cursor, but no contentCursor, then follow the new content cursors.',
     );
   });
-  it('serves each native 20-row vote page whole in one call, whatever the caller limit', async () => {
+  it('honors voting limit locally on native 20-row pages without skipping, duplicating, or prefetching', async () => {
+    const lordsPage1 = [
+      3748, 3747, 3746, 3655, 3650, 3649, 3648, 3607, 3601, 3562, 3561, 3560, 3549, 3548, 3520,
+      3514, 3509, 3502, 3501, 3500,
+    ].map((id, i) => ({
+      house: 2,
+      id,
+      inAffirmativeLobby: true,
+      inNegativeLobby: false,
+      actedAsTeller: false,
+      title: `Lords vote ${i + 1}`,
+      date: '2026-01-01T00:00:00',
+      divisionNumber: i + 1,
+      numberInFavour: 200,
+      numberAgainst: 150,
+    }));
+    const lordsPage2 = [
+      3499, 3498, 3472, 3429, 3428, 3427, 3396, 3394, 3392, 3391, 3390, 3387, 3379, 3378, 3377,
+      3376, 3349, 3348, 3331, 3330,
+    ].map((id, i) => ({
+      house: 2,
+      id,
+      inAffirmativeLobby: true,
+      inNegativeLobby: false,
+      actedAsTeller: false,
+      title: `Lords vote ${21 + i}`,
+      date: '2025-10-01T00:00:00',
+      divisionNumber: i + 1,
+      numberInFavour: 200,
+      numberAgainst: 150,
+    }));
+    const requests = installMembers((url) =>
+      url.pathname.endsWith('/Voting')
+        ? page(url.searchParams.get('page') === '1' ? lordsPage1 : lordsPage2, 79)
+        : { value: member(1467, 'Lord Synthetic') },
+    );
+    const lordsVoting = { memberId: '1467', section: 'voting', house: 'lords' } as const;
+    // 20 one-row calls walk native page 1 before call 21 fetches page 2 (1 /Voting fetch per call).
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let step = 0; step < 21; step++) {
+      const beforeVoting = requests.filter((url) => url.pathname.endsWith('/Voting')).length;
+      const result = await runToolContract(ukparlGetMember, {
+        ...lordsVoting,
+        limit: 1,
+        ...(cursor ? { cursor } : {}),
+      });
+      expect(result.isError).not.toBe(true);
+      if (step === 0) {
+        expect(text(result)).toContain('Neither lobby flag alone establishes abstention');
+      }
+      const output = ukparlGetMember.output.parse(result.structuredContent);
+      const expectedNativePage = step < 20 ? 1 : 2;
+      expect(output).toMatchObject({
+        delivery: 'full',
+        nativePage: expectedNativePage,
+        nativePageSize: 20,
+        page: { returned: 1, total: 79, hasMore: true },
+      });
+      expect(result.structuredContent).toMatchObject({
+        applied: { limit: 1 },
+        shown: 1,
+        cap: 20,
+      });
+      expect(result.structuredContent).not.toHaveProperty('requestedLimit');
+      expect(renderedPayload(text(result))).toEqual(
+        JSON.parse(JSON.stringify(result.structuredContent)),
+      );
+      const votingReqs = requests.filter((url) => url.pathname.endsWith('/Voting'));
+      expect(votingReqs.length).toBe(beforeVoting + 1);
+      expect(votingReqs.at(-1)!.searchParams.get('page')).toBe(String(expectedNativePage));
+      expect(votingReqs.at(-1)!.searchParams.get('house')).toBe('2');
+      expect(votingReqs.at(-1)!.searchParams.has('skip')).toBe(false);
+      const item = output.items![0]!;
+      if (item.kind !== 'vote') throw new Error('Wrong vote kind');
+      seen.push(item.divisionId);
+      cursor = output.page!.nextCursor;
+    }
+    expect(seen).toEqual([...lordsPage1.map((v) => String(v.id)), '3499']);
+  });
+
+  it('supports omitted voting limit, clamping >20, changing limit across cursors, and crossing the 20-row boundary', async () => {
     const rows = votes(23);
     const requests = installVoting(rows);
+    // Omitted limit returns 20 with no requestedLimit.
+    const full = await runToolContract(ukparlGetMember, voting);
+    const fullOut = ukparlGetMember.output.parse(full.structuredContent);
+    expect(fullOut).toMatchObject({
+      delivery: 'full',
+      nativePage: 1,
+      nativePageSize: 20,
+      page: { returned: 20, total: 23, hasMore: true },
+    });
+    expect(full.structuredContent).toMatchObject({ applied: { limit: 20 }, shown: 20, cap: 20 });
+    expect(full.structuredContent).not.toHaveProperty('requestedLimit');
+    // Limit > 20 clamps to 20 with requestedLimit.
+    const clamped = await runToolContract(ukparlGetMember, { ...voting, limit: 50 });
+    expect(clamped.structuredContent).toMatchObject({
+      applied: { limit: 20 },
+      requestedLimit: 50,
+      shown: 20,
+      cap: 20,
+      notice: expect.stringContaining('Requested limit 50 is capped at 20.'),
+    });
+    // Walk all 23 rows changing limit across cursors and crossing the 20-row native boundary:
+    // 15 (page 1: 0..14) -> limit 10 at offset 15 delivers remaining 5 (page 1: 15..19, NO page 2 fetch)
+    // -> limit 10 at offset 20 fetches page 2 and delivers remaining 3 (page 2: 20..22).
+    const before = requests.filter((url) => url.pathname.endsWith('/Voting')).length;
     const ids: string[] = [];
     let cursor: string | undefined;
-    for (const [limit, nativePage, returned] of [
-      [1, 1, 20],
-      [50, 2, 3],
+    for (const [limit, expectedPage, expectedReturned, expectedMore] of [
+      [15, 1, 15, true],
+      [10, 1, 5, true],
+      [10, 2, 3, false],
     ] as const) {
       const result = await runToolContract(ukparlGetMember, {
         ...voting,
@@ -672,34 +782,89 @@ describe('ukparl_get_member', () => {
         ...(cursor ? { cursor } : {}),
       });
       expect(result.isError).not.toBe(true);
-      // A native page is returned whole even when the reply exceeds 24,000 bytes.
-      if (returned === 20) expect(Buffer.byteLength(JSON.stringify(result))).toBeGreaterThan(24000);
-      const output = ukparlGetMember.output.parse(result.structuredContent);
-      expect(output).toMatchObject({ delivery: 'full', nativePage, nativePageSize: 20 });
-      expect(requests.at(-1)!.searchParams.get('page')).toBe(String(nativePage));
-      expect(result.structuredContent).toMatchObject({
-        page: { returned, total: 23, hasMore: nativePage === 1 },
-        applied: { limit: 20 },
-        requestedLimit: limit,
-        shown: returned,
-        cap: 20,
+      const out = ukparlGetMember.output.parse(result.structuredContent);
+      expect(out).toMatchObject({
+        delivery: 'full',
+        nativePage: expectedPage,
+        nativePageSize: 20,
+        page: { returned: expectedReturned, total: 23, hasMore: expectedMore },
       });
-      for (const vote of output.items!) {
+      expect(result.structuredContent).toMatchObject({
+        applied: { limit },
+        shown: expectedReturned,
+      });
+      expect(result.structuredContent).not.toHaveProperty('requestedLimit');
+      for (const vote of out.items!) {
         if (vote.kind !== 'vote') throw new Error('Wrong vote kind');
         ids.push(vote.divisionId);
-        expect(text(result)).toContain(JSON.stringify(vote.value.title));
       }
-      expect(text(result)).toContain('Neither lobby flag alone establishes abstention');
-      cursor = output.page!.nextCursor;
+      cursor = out.page!.nextCursor;
     }
     expect(cursor).toBeUndefined();
-    expect(ids).toEqual(rows.map((vote) => String(vote.id)));
-    const votingRequests = requests.filter((url) => url.pathname.endsWith('/Voting'));
-    expect(votingRequests.map((url) => url.searchParams.get('page'))).toEqual(['1', '2']);
-    for (const request of votingRequests) {
-      expect(request.searchParams.has('skip')).toBe(false);
-      expect(request.searchParams.get('house')).toBe('1');
-    }
+    expect(ids).toEqual(rows.map((v) => String(v.id)));
+    const walkVotingReqs = requests.filter((url) => url.pathname.endsWith('/Voting')).slice(before);
+    expect(walkVotingReqs.map((url) => url.searchParams.get('page'))).toEqual(['1', '1', '2']);
+  });
+
+  it('returns 1 Commons vote for member 163 under limit 1 and enforces UKPARL_CLAMP_LIMITS=false per section cap', async () => {
+    const commons163Page = Array.from({ length: 20 }, (_, i) => ({
+      house: 1,
+      id: 2526 - i,
+      inAffirmativeLobby: i % 2 === 1,
+      inNegativeLobby: i % 2 === 0,
+      actedAsTeller: false,
+      title: `Commons vote ${i + 1}`,
+      date: '2026-12-09T00:00:00',
+      divisionNumber: 164 - i,
+      numberInFavour: 95,
+      numberAgainst: 289,
+    }));
+    const requests = installMembers((url) =>
+      url.pathname.endsWith('/Voting')
+        ? page(commons163Page, 1930)
+        : { value: member(163, 'Commons Member') },
+    );
+    const one = await runToolContract(ukparlGetMember, {
+      memberId: '163',
+      section: 'voting',
+      house: 'commons',
+      limit: 1,
+    });
+    expect(one.isError).not.toBe(true);
+    const out = ukparlGetMember.output.parse(one.structuredContent);
+    expect(out).toMatchObject({
+      nativePage: 1,
+      nativePageSize: 20,
+      page: { returned: 1, total: 1930, hasMore: true },
+      items: [{ kind: 'vote', divisionId: '2526' }],
+    });
+    expect(one.structuredContent).toMatchObject({ applied: { limit: 1 }, shown: 1, cap: 20 });
+    expect(one.structuredContent).not.toHaveProperty('requestedLimit');
+    expect(requests.filter((url) => url.pathname.endsWith('/Voting'))).toHaveLength(1);
+
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const beforeReject = requests.length;
+    const votingOver = await runToolContract(ukparlGetMember, {
+      memberId: '163',
+      section: 'voting',
+      house: 'commons',
+      limit: 21,
+    });
+    expect(votingOver.isError).toBe(true);
+    expect(votingOver.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams, message: expect.stringContaining('20') },
+    });
+    const historyOver = await runToolContract(ukparlGetMember, {
+      memberId: '163',
+      section: 'contact',
+      limit: 51,
+    });
+    expect(historyOver.isError).toBe(true);
+    expect(historyOver.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams, message: expect.stringContaining('50') },
+    });
+    expect(requests).toHaveLength(beforeReject);
   });
   it('stops before an oversized vote, re-fetches the native remainder and keeps the page-size binding', async () => {
     const rows = votes(23, 7);

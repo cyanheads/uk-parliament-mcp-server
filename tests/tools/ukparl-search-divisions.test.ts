@@ -6,6 +6,7 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlSearchDivisions } from '@/mcp-server/tools/definitions/ukparl-search-divisions.tool.js';
 import {
   advanceCollectionCursor,
@@ -161,6 +162,8 @@ async function reconstruct(
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  resetServerConfig();
   disposeParliamentHttp();
   vi.useRealTimers();
 });
@@ -296,9 +299,9 @@ describe('ukparl_search_divisions', () => {
   });
 
   it.each([
-    { MemberId: 1, MemberVotedAye: true, MemberVotedNo: true, MemberWasTeller: false },
     { MemberId: 1, MemberVotedAye: false, MemberVotedNo: false, MemberWasTeller: false },
     { MemberId: 1, MemberVotedAye: true, MemberWasTeller: false },
+    { MemberId: 1, MemberVotedNo: true, MemberWasTeller: false },
     { MemberId: 2, MemberVotedAye: true, MemberVotedNo: false, MemberWasTeller: false },
   ])('never invents a Commons vote from malformed member flags %j', async (wrapper) => {
     installDivisions(() => [{ ...wrapper, PublishedDivision: commonsDivision() }]);
@@ -314,6 +317,156 @@ describe('ukparl_search_divisions', () => {
       },
     });
     expect(result.structuredContent).not.toHaveProperty('items');
+  });
+
+  it.each([
+    {
+      memberId: '4765',
+      date: '2025-06-20',
+      divisionId: '2071',
+      raw: [
+        {
+          MemberId: 4765,
+          MemberVotedAye: true,
+          MemberVotedNo: true,
+          MemberWasTeller: false,
+          PublishedDivision: {
+            DivisionId: 2071,
+            Date: '2025-06-20T14:14:00',
+            PublicationUpdated: '2025-06-20T14:39:36',
+            Number: 245,
+            IsDeferred: false,
+            EVELType: '',
+            EVELCountry: '',
+            Title: 'Terminally Ill Adults (End of Life) Bill: Third Reading',
+            AyeCount: 314,
+            NoCount: 291,
+            DoubleMajorityAyeCount: null,
+            DoubleMajorityNoCount: null,
+            AyeTellers: [],
+            NoTellers: [],
+            Ayes: [],
+            Noes: [],
+            FriendlyDescription: null,
+            FriendlyTitle: null,
+            NoVoteRecorded: [],
+            RemoteVotingStart: null,
+            RemoteVotingEnd: null,
+          },
+        },
+      ],
+    },
+    {
+      memberId: '4645',
+      date: '2024-11-29',
+      divisionId: '1877',
+      raw: [
+        {
+          MemberId: 4645,
+          MemberVotedAye: true,
+          MemberVotedNo: true,
+          MemberWasTeller: false,
+          PublishedDivision: {
+            DivisionId: 1877,
+            Date: '2024-11-29T14:08:00',
+            PublicationUpdated: '2024-11-29T14:29:20',
+            Number: 51,
+            IsDeferred: false,
+            EVELType: '',
+            EVELCountry: '',
+            Title: 'Terminally Ill Adults (End of Life) Bill: Second Reading',
+            AyeCount: 330,
+            NoCount: 275,
+            DoubleMajorityAyeCount: null,
+            DoubleMajorityNoCount: null,
+            AyeTellers: [],
+            NoTellers: [],
+            Ayes: [],
+            Noes: [],
+            FriendlyDescription: null,
+            FriendlyTitle: null,
+            NoVoteRecorded: [],
+            RemoteVotingStart: null,
+            RemoteVotingEnd: null,
+          },
+        },
+      ],
+    },
+  ])(
+    'emits memberLobbies without memberVote and names division $divisionId on dual-lobby Commons rows',
+    async ({ memberId, date, divisionId, raw }) => {
+      const requests = installDivisions((url) => (isCountRequest(url) ? 1 : raw));
+      const result = await runToolContract(ukparlSearchDivisions, {
+        house: 'commons',
+        memberId,
+        startDate: date,
+        endDate: date,
+      });
+      const value = output(result);
+      expect(value.items).toHaveLength(1);
+      expect(value.items![0]).toMatchObject({
+        divisionId,
+        memberLobbies: ['aye', 'no'],
+      });
+      expect(value.items![0]).not.toHaveProperty('memberVote');
+      expect(result.structuredContent).toMatchObject({
+        totalCount: 1,
+        notice: expect.stringContaining(divisionId),
+      });
+      expect(text(result)).toContain('"memberLobbies"');
+      expect(text(result)).toContain(divisionId);
+      expect(requests.filter(isCountRequest)).toHaveLength(1);
+      expect(pageRequests(requests)).toHaveLength(1);
+    },
+  );
+
+  it('scopes the dual-lobby notice to delivered items and reconstructs oversized dual-lobby rows', async () => {
+    const oversizedTitle = '<p>Dual-lobby 文</p>'.repeat(1600);
+    const rows = [
+      {
+        MemberId: 4765,
+        MemberVotedAye: true,
+        MemberVotedNo: false,
+        MemberWasTeller: false,
+        PublishedDivision: commonsDivision(2070),
+      },
+      {
+        MemberId: 4765,
+        MemberVotedAye: true,
+        MemberVotedNo: true,
+        MemberWasTeller: false,
+        PublishedDivision: { ...commonsDivision(2071), Title: oversizedTitle },
+      },
+    ];
+    installDivisions((url) =>
+      isCountRequest(url) ? rows.length : upstreamSlice('commons', rows, url),
+    );
+    const base = { house: 'commons' as const, memberId: '4765', limit: 5 };
+    // Page 1 stops before oversized row 2071, so its notice must not mention 2071.
+    const headResult = await runToolContract(ukparlSearchDivisions, base);
+    const head = output(headResult);
+    expect(head.delivery).toBe('full');
+    expect(head.items?.map((row) => row.divisionId)).toEqual(['2070']);
+    expect(head.items![0]).not.toHaveProperty('memberLobbies');
+    expect(headResult.structuredContent).toMatchObject({
+      notice: expect.not.stringContaining('2071'),
+    });
+    // Page 2 delivers oversized dual-lobby row 2071 as an outline, naming 2071 in the notice.
+    const nextInput = { ...base, cursor: head.page!.nextCursor };
+    const outlineResult = await runToolContract(ukparlSearchDivisions, nextInput);
+    const outline = output(outlineResult);
+    expect(outline.delivery).toBe('outline');
+    expect(outlineResult.structuredContent).toMatchObject({
+      notice: expect.stringContaining('2071'),
+    });
+    const restored = (await reconstruct(nextInput, outline)) as Output;
+    expect(restored.items).toHaveLength(1);
+    expect(restored.items![0]).toMatchObject({
+      divisionId: '2071',
+      title: oversizedTitle,
+      memberLobbies: ['aye', 'no'],
+    });
+    expect(restored.items![0]).not.toHaveProperty('memberVote');
   });
   it.each([
     { memberId: 1, memberWasContent: null, memberWasTeller: true },
@@ -610,6 +763,39 @@ describe('ukparl_search_divisions', () => {
       const past = output(await runToolContract(ukparlSearchDivisions, { house, cursor }));
       expect(past.page).toEqual({ returned: 0, hasMore: false });
       expect(searchParam(house, pageRequests(requests).at(-1)!, 'skip')).toBe('99');
+    },
+  );
+
+  it.each([
+    { house: 'commons' as const, mode: 'search' as const, limit: 25, cap: 24 },
+    { house: 'lords' as const, mode: 'search' as const, limit: 11, cap: 10 },
+    {
+      house: 'commons' as const,
+      mode: 'voters' as const,
+      divisionId: '42',
+      limit: 1001,
+      cap: 1000,
+    },
+  ])(
+    'rejects over-cap $house $mode limit $limit before I/O when UKPARL_CLAMP_LIMITS=false',
+    async ({ house, mode, divisionId, limit, cap }) => {
+      vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+      resetServerConfig();
+      const requests = installDivisions(() => []);
+      const result = await runToolContract(ukparlSearchDivisions, {
+        house,
+        mode,
+        ...(divisionId ? { divisionId } : {}),
+        limit,
+      });
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        error: {
+          code: JsonRpcErrorCode.InvalidParams,
+          message: expect.stringContaining(String(cap)),
+        },
+      });
+      expect(requests).toEqual([]);
     },
   );
 

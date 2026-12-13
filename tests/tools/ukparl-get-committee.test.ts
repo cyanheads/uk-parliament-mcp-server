@@ -2,12 +2,16 @@
  * @fileoverview Committee tool contracts, lossless continuation and both MCP surfaces.
  * @module tests/tools/ukparl-get-committee.test
  */
+import { z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlGetCommittee } from '@/mcp-server/tools/definitions/ukparl-get-committee.tool.js';
 import { disposeCommittees } from '@/services/committees/committees-service.js';
+import { digest, encodeCursor } from '@/services/parliament-http/parliament-cursors.js';
 import { disposeParliamentHttp } from '@/services/parliament-http/parliament-http-service.js';
+import { limitInputSchema } from '@/services/parliament-http/parliament-models.js';
 import {
   business,
   businessDetail,
@@ -101,6 +105,8 @@ async function retrieve(input: Record<string, unknown>, first: Result): Promise<
 afterEach(() => {
   disposeCommittees();
   disposeParliamentHttp();
+  resetServerConfig();
+  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -937,15 +943,21 @@ describe('ukparl_get_committee', () => {
       });
       expect(requests).toHaveLength(before);
       empty = true;
-      const capped = await runToolContract(ukparlGetCommittee, { ...input, limit: 101 });
+      const evidenceCap = evidenceType === 'written' ? 400 : 200;
+      const capped = await runToolContract(ukparlGetCommittee, {
+        ...input,
+        limit: evidenceCap + 1,
+      });
       expect(capped.structuredContent).toMatchObject({
-        requestedLimit: 101,
-        cap: 100,
+        requestedLimit: evidenceCap + 1,
+        cap: evidenceCap,
         items: [],
         page: { total: 0, returned: 0 },
       });
-      expect(text(capped)).toContain('Requested limit 101 is capped at 100.');
-      expect(requests.at(-1)!.searchParams.get('Take')).toBe('100');
+      expect(text(capped)).toContain(
+        `Requested limit ${evidenceCap + 1} is capped at ${evidenceCap}.`,
+      );
+      expect(requests.at(-1)!.searchParams.get('Take')).toBe(String(evidenceCap));
     },
   );
   it.each([
@@ -1385,21 +1397,22 @@ describe('ukparl_get_committee', () => {
   });
 
   it.each([
-    ['search', {}],
-    ['members', { committeeId: '11' }],
-    ['inquiries', {}],
-    ['publications', {}],
-    ['publications', { committeeId: '11' }],
-    ['evidence', { businessId: '31', evidenceType: 'oral' }],
+    ['search', {}, 400],
+    ['members', { committeeId: '11' }, 800],
+    ['inquiries', {}, 550],
+    ['publications', {}, 250],
+    ['publications', { committeeId: '11' }, 250],
+    ['evidence', { businessId: '31', evidenceType: 'written' }, 400],
+    ['evidence', { businessId: '31', evidenceType: 'oral' }, 200],
   ] as const)(
-    'defaults %s to 10, serves the cap of 100 as asked and clamps beyond it on both surfaces',
-    async (mode, fields) => {
+    'defaults %s to 10, serves its per-mode cap of %s as asked and clamps beyond it on both surfaces',
+    async (mode, fields, modeCap) => {
       const requests = installCommittees(() => page([{ id: 1 }], 1000));
       const defaulted = await runToolContract(ukparlGetCommittee, { mode, ...fields });
-      expect(defaulted.structuredContent).toMatchObject({ applied: { limit: 10 }, cap: 100 });
+      expect(defaulted.structuredContent).toMatchObject({ applied: { limit: 10 }, cap: modeCap });
       expect(defaulted.structuredContent).not.toHaveProperty('requestedLimit');
-      const atCap = await runToolContract(ukparlGetCommittee, { mode, ...fields, limit: 100 });
-      expect(atCap.structuredContent).toMatchObject({ applied: { limit: 100 }, cap: 100 });
+      const atCap = await runToolContract(ukparlGetCommittee, { mode, ...fields, limit: modeCap });
+      expect(atCap.structuredContent).toMatchObject({ applied: { limit: modeCap }, cap: modeCap });
       expect(text(atCap)).not.toContain('is capped at');
       const result = await runToolContract(ukparlGetCommittee, {
         mode,
@@ -1409,18 +1422,91 @@ describe('ukparl_get_committee', () => {
       expect(result.isError).not.toBe(true);
       expect(result.structuredContent).toMatchObject({
         requestedLimit: Number.MAX_SAFE_INTEGER,
-        cap: 100,
+        cap: modeCap,
         shown: 1,
         truncated: true,
         total: 1000,
-        applied: { limit: 100, showOnWebsiteOnly: true },
+        applied: { limit: modeCap, showOnWebsiteOnly: true },
       });
       expect(text(result)).toContain(
-        `Requested limit ${Number.MAX_SAFE_INTEGER} is capped at 100.`,
+        `Requested limit ${Number.MAX_SAFE_INTEGER} is capped at ${modeCap}.`,
       );
-      expect(requests.map((url) => url.searchParams.get('Take'))).toEqual(['10', '100', '100']);
+      expect(requests.map((url) => url.searchParams.get('Take'))).toEqual([
+        '10',
+        String(modeCap),
+        String(modeCap),
+      ]);
     },
   );
+
+  it.each([
+    ['search', {}, 400],
+    ['members', { committeeId: '11' }, 800],
+    ['inquiries', {}, 550],
+    ['publications', {}, 250],
+    ['evidence', { businessId: '31', evidenceType: 'written' }, 400],
+    ['evidence', { businessId: '31', evidenceType: 'oral' }, 200],
+  ] as const)(
+    'rejects %s limit above %s before I/O when UKPARL_CLAMP_LIMITS=false',
+    async (mode, fields, modeCap) => {
+      vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+      resetServerConfig();
+      const requests = installCommittees(() => page([{ id: 1 }], 1000));
+      const rejected = await runToolContract(ukparlGetCommittee, {
+        mode,
+        ...fields,
+        limit: modeCap + 1,
+      });
+      expect(rejected.isError).toBe(true);
+      expect(rejected.structuredContent).toMatchObject({
+        error: { code: JsonRpcErrorCode.InvalidParams },
+      });
+      expect(text(rejected)).toContain(`at most ${modeCap}`);
+      expect(requests).toHaveLength(0);
+
+      const allowed = await runToolContract(ukparlGetCommittee, {
+        mode,
+        ...fields,
+        limit: modeCap,
+      });
+      expect(allowed.isError).not.toBe(true);
+      expect(allowed.structuredContent).toMatchObject({
+        applied: { limit: modeCap },
+        cap: modeCap,
+      });
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it('documents per-mode caps and advertises maximum 800 when UKPARL_CLAMP_LIMITS=false without adding a default on singular modes', async () => {
+    expect(ukparlGetCommittee.input.shape.limit.description).toMatch(
+      /default 10.*search 400.*members 800.*inquiries 550.*publications 250.*written 400.*oral 200/,
+    );
+    const defaultSchema = z
+      .object({
+        properties: z.object({
+          limit: z.object({ maximum: z.number().optional(), default: z.number().optional() }),
+        }),
+      })
+      .parse(z.toJSONSchema(ukparlGetCommittee.input));
+    expect(defaultSchema.properties.limit.default).toBeUndefined();
+
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const strictSchema = z
+      .object({ maximum: z.number().optional(), default: z.number().optional() })
+      .parse(z.toJSONSchema(limitInputSchema({ maxCap: 800 })));
+    expect(strictSchema.maximum).toBe(800);
+    expect(strictSchema.default).toBeUndefined();
+
+    const requests = installCommittees(() => committeeDetail());
+    const singular = await runToolContract(ukparlGetCommittee, {
+      mode: 'detail',
+      committeeId: '11',
+    });
+    expect(singular.isError).not.toBe(true);
+    expect(requests).toHaveLength(1);
+  });
 
   it.each([[], null])(
     'retains empty source state %j and recovery on both surfaces',
@@ -1893,5 +1979,521 @@ describe('ukparl_get_committee', () => {
     expect(ukparlGetCommittee.input.shape.publicationTypeIds.description).toContain(
       'publication_types',
     );
+  });
+});
+
+/**
+ * Captured live from committees-api.parliament.uk/api/Publications
+ * ?CommitteeId=135&CommitteeBusinessId=4658&ShowOnWebsiteOnly=true&Skip=0&Take=10 (issue #50).
+ * Upstream joins publications to businesses (4 raw rows: [14009, 14009, 13680, 13531]) and
+ * deduplicates publication IDs per page after Skip/Take.
+ */
+const capturedBusiness4658Business = {
+  id: 4658,
+  title: 'Robotics and artificial intelligence inquiry',
+  type: {
+    id: 1,
+    name: 'Inquiry',
+    isInquiry: true,
+    description:
+      'Inquiries allow committees to consider oral and written evidence on a particular topic. They usually result in the publication of a report.',
+  },
+  openDate: '2016-03-22T00:00:00',
+  closeDate: '2017-05-03T00:00:00',
+  latestReport: null,
+  openSubmissionPeriods: [],
+  closedSubmissionPeriods: [
+    {
+      id: 1488,
+      startDate: '2016-03-22T00:00:00',
+      endDate: '2016-03-22T00:00:00',
+      submissionType: 'WrittenEvidence',
+      isPromoted: false,
+      statusMessage: null,
+      allowSubmissionsPastEndDate: false,
+    },
+  ],
+  nextOralEvidenceSession: null,
+  contact: {
+    email: 'commonssitc@parliament.uk',
+    phone: null,
+    address: null,
+    contactDisclaimer: null,
+  },
+};
+
+const capturedBusiness4658Committee = {
+  id: 135,
+  name: 'Science and Technology Committee (Commons)',
+  parentCommittee: null,
+  subCommittees: [],
+  house: 'Commons',
+  leadHouse: null,
+  category: { id: 1, name: 'Select' },
+  committeeTypes: [
+    {
+      id: 1,
+      name: '(HC) Public Standing Orders - Departmental',
+      committeeCategory: { id: 1, name: 'Select' },
+    },
+  ],
+  showOnWebsite: true,
+  startDate: '1978-11-01T00:00:00',
+  endDate: null,
+};
+
+const capturedBusiness4658Publications = {
+  pub14009: {
+    id: 14009,
+    description:
+      '5th Special Report - Robotics and artificial intelligence: Government Response to the Committee’s Fifth Report of Session 2016–17',
+    publicationStartDate: '2017-01-16T11:00:00',
+    publicationEndDate: null,
+    documents: [],
+    hcNumber: { number: 'HC 896', sessionId: 29, sessionDescription: '2016-17' },
+    hlPaper: null,
+    type: {
+      id: 12,
+      name: 'Special Report',
+      description: 'Special Reports are agreed formally by a committee.',
+      governmentCanRespond: false,
+      canBeResponse: true,
+      iconKey: null,
+      pluralVersion: 'Special Reports',
+    },
+    responseToPublicationId: 13531,
+    additionalContentUrl:
+      'http://www.publications.parliament.uk/pa/cm201617/cmselect/cmsctech/896/896.pdf',
+    additionalContentUrl2:
+      'http://www.publications.parliament.uk/pa/cm201617/cmselect/cmsctech/896/89602.htm',
+    respondingDepartment: null,
+    governmentResponses: { publication: [], responseDeadline: null, responseExcepted: false },
+    businesses: [capturedBusiness4658Business, capturedBusiness4658Business],
+    committee: capturedBusiness4658Committee,
+  },
+  pub13680: {
+    id: 13680,
+    description:
+      'Letter from Alan Turing Institute on a ‘Commission on Artificial Intelligence’, 21 October 2016',
+    publicationStartDate: '2016-11-03T10:30:00',
+    publicationEndDate: null,
+    documents: [],
+    hcNumber: null,
+    hlPaper: null,
+    type: {
+      id: 3,
+      name: 'Correspondence',
+      description: 'Committees exchange letters with government departments and others.',
+      governmentCanRespond: false,
+      canBeResponse: true,
+      iconKey: null,
+      pluralVersion: 'Correspondence',
+    },
+    responseToPublicationId: null,
+    additionalContentUrl:
+      'https://www.parliament.uk/globalassets/documents/commons-committees/science-technology/Correspondence/161021-letter-from-Alan-Turing-Institute-to-Stephen-Metcalfe-artificial-intelligence.pdf',
+    additionalContentUrl2: '',
+    respondingDepartment: null,
+    governmentResponses: { publication: [], responseDeadline: null, responseExcepted: false },
+    businesses: [capturedBusiness4658Business],
+    committee: capturedBusiness4658Committee,
+  },
+  pub13531: {
+    id: 13531,
+    description: '5th Report - Robotics and artificial intelligence',
+    publicationStartDate: '2016-10-12T00:01:00',
+    publicationEndDate: null,
+    documents: [],
+    hcNumber: { number: 'HC 145', sessionId: 29, sessionDescription: '2016-17' },
+    hlPaper: null,
+    type: {
+      id: 1,
+      name: 'Report',
+      description: 'Reports are agreed formally by a committee.',
+      governmentCanRespond: true,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Reports',
+    },
+    responseToPublicationId: null,
+    additionalContentUrl:
+      'http://www.publications.parliament.uk/pa/cm201617/cmselect/cmsctech/145/145.pdf',
+    additionalContentUrl2:
+      'http://www.publications.parliament.uk/pa/cm201617/cmselect/cmsctech/145/14502.htm',
+    respondingDepartment: null,
+    governmentResponses: { publication: [], responseDeadline: null, responseExcepted: false },
+    businesses: [capturedBusiness4658Business],
+    committee: capturedBusiness4658Committee,
+  },
+};
+
+/** Simulate Committees API raw-join Skip/Take slicing followed by per-page publication ID dedup. */
+function rawJoinPublicationsPage(rows: { id: number }[], skip: number, take: number) {
+  const seen = new Set<number>();
+  const items = rows.slice(skip, skip + take).filter((row) => {
+    if (seen.has(row.id)) return false;
+    seen.add(row.id);
+    return true;
+  });
+  return { items, totalResults: rows.length, itemsPerPage: take, links: [] };
+}
+
+describe('ukparl_get_committee publications raw-window cursor deduplication (#50)', () => {
+  const business4658RawRows = [
+    capturedBusiness4658Publications.pub14009,
+    capturedBusiness4658Publications.pub14009,
+    capturedBusiness4658Publications.pub13680,
+    capturedBusiness4658Publications.pub13531,
+  ];
+
+  it.each([
+    ['scoped (committeeId=135)', { committeeId: '135', businessId: '4658' }],
+    ['unscoped (no committeeId)', { businessId: '4658' }],
+  ] as const)(
+    'emits [14009, 13680, 13531] once each at limit 1, 2 and 10 for business 4658 %s',
+    async (_label, scope) => {
+      for (const limit of [1, 2, 10]) {
+        const requests = installCommittees((url) =>
+          rawJoinPublicationsPage(
+            business4658RawRows,
+            Number(url.searchParams.get('Skip')),
+            Number(url.searchParams.get('Take')),
+          ),
+        );
+        const ids: string[] = [];
+        const notices: string[] = [];
+        let cursor: string | undefined;
+        let pages = 0;
+        do {
+          const result = await runToolContract(ukparlGetCommittee, {
+            mode: 'publications',
+            ...scope,
+            limit,
+            ...(cursor ? { cursor } : {}),
+          });
+          expect(result.isError).not.toBe(true);
+          const output = ukparlGetCommittee.output.parse(result.structuredContent);
+          assertRendered(output, text(result));
+          ids.push(...(output.items ?? []).map((item) => item.recordId));
+          notices.push(String((result.structuredContent as { notice?: string }).notice ?? ''));
+          cursor = output.page?.nextCursor;
+          pages++;
+          expect(pages).toBeLessThanOrEqual(5);
+        } while (cursor);
+        expect(ids).toEqual(['14009', '13680', '13531']);
+        if (limit === 10) {
+          expect(pages).toBe(1);
+          expect(requests).toHaveLength(1);
+          expect(notices[0]).toMatch(/totalResults/i);
+        } else if (limit === 2) {
+          expect(pages).toBe(2);
+          expect(requests.map((url) => url.searchParams.get('Skip'))).toEqual(['0', '2']);
+          expect(notices[0]).toMatch(/totalResults/i);
+          expect(notices[1]).not.toMatch(/totalResults/i);
+        } else {
+          // limit === 1: Skip=1 repeats 14009 and advances transparently to Skip=2 -> 13680.
+          expect(pages).toBe(3);
+          expect(requests.map((url) => url.searchParams.get('Skip'))).toEqual(['0', '1', '2', '3']);
+          expect(notices[0]).not.toMatch(/totalResults/i);
+          expect(notices[1]).toMatch(/totalResults/i);
+          expect(notices[2]).not.toMatch(/totalResults/i);
+        }
+        disposeCommittees();
+        disposeParliamentHttp();
+      }
+    },
+  );
+
+  it('returns an empty terminal page with hasMore=false and notice on trailing boundary duplicate', async () => {
+    const trailingDupRows = [
+      capturedBusiness4658Publications.pub14009,
+      capturedBusiness4658Publications.pub13680,
+      capturedBusiness4658Publications.pub13680,
+    ];
+    const requests = installCommittees((url) =>
+      rawJoinPublicationsPage(
+        trailingDupRows,
+        Number(url.searchParams.get('Skip')),
+        Number(url.searchParams.get('Take')),
+      ),
+    );
+    const first = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      businessId: '4658',
+      limit: 2,
+    });
+    const firstOutput = ukparlGetCommittee.output.parse(first.structuredContent);
+    expect(firstOutput.items?.map((item) => item.recordId)).toEqual(['14009', '13680']);
+    expect(firstOutput.page).toMatchObject({ returned: 2, total: 3, hasMore: true });
+
+    const second = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      businessId: '4658',
+      limit: 2,
+      cursor: firstOutput.page!.nextCursor!,
+    });
+    expect(second.isError).not.toBe(true);
+    const secondOutput = ukparlGetCommittee.output.parse(second.structuredContent);
+    assertRendered(secondOutput, text(second));
+    expect(secondOutput.items).toEqual([]);
+    expect(secondOutput.page).toEqual({ returned: 0, total: 3, hasMore: false });
+    expect(secondOutput.page).not.toHaveProperty('nextCursor');
+    expect((second.structuredContent as { notice: string }).notice).toMatch(/totalResults/i);
+    expect(text(second)).toMatch(/totalResults/i);
+    expect(text(second)).not.toContain('No records matched; broaden the selection.');
+    expect(requests.map((url) => url.searchParams.get('Skip'))).toEqual(['0', '2']);
+  });
+
+  it('stops after 5 dedup-emptied windows with nextCursor and notice, then resumes cleanly', async () => {
+    const rows = [
+      capturedBusiness4658Publications.pub14009,
+      capturedBusiness4658Publications.pub14009,
+      capturedBusiness4658Publications.pub14009,
+      capturedBusiness4658Publications.pub14009,
+      capturedBusiness4658Publications.pub14009,
+      capturedBusiness4658Publications.pub14009,
+      capturedBusiness4658Publications.pub13680,
+    ];
+    const requests = installCommittees((url) =>
+      rawJoinPublicationsPage(
+        rows,
+        Number(url.searchParams.get('Skip')),
+        Number(url.searchParams.get('Take')),
+      ),
+    );
+    const first = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      businessId: '4658',
+      limit: 1,
+    });
+    const firstOutput = ukparlGetCommittee.output.parse(first.structuredContent);
+    expect(firstOutput.items?.map((item) => item.recordId)).toEqual(['14009']);
+
+    const capped = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      businessId: '4658',
+      limit: 1,
+      cursor: firstOutput.page!.nextCursor!,
+    });
+    expect(capped.isError).not.toBe(true);
+    const cappedOutput = ukparlGetCommittee.output.parse(capped.structuredContent);
+    assertRendered(cappedOutput, text(capped));
+    expect(cappedOutput.items).toEqual([]);
+    expect(cappedOutput.page).toMatchObject({ returned: 0, total: 7, hasMore: true });
+    expect(cappedOutput.page?.nextCursor).toBeDefined();
+    expect((capped.structuredContent as { notice: string }).notice).toMatch(/5 source windows/i);
+    expect((capped.structuredContent as { notice: string }).notice).toMatch(/totalResults/i);
+    expect(text(capped)).toMatch(/5 source windows/i);
+    expect(requests.map((url) => url.searchParams.get('Skip'))).toEqual([
+      '0',
+      '1',
+      '2',
+      '3',
+      '4',
+      '5',
+    ]);
+
+    const resumed = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      businessId: '4658',
+      limit: 1,
+      cursor: cappedOutput.page!.nextCursor!,
+    });
+    const resumedOutput = ukparlGetCommittee.output.parse(resumed.structuredContent);
+    expect(resumedOutput.items?.map((item) => item.recordId)).toEqual(['13680']);
+    expect(resumedOutput.page).toEqual({ returned: 1, total: 7, hasMore: false });
+    expect(requests.at(-1)?.searchParams.get('Skip')).toBe('6');
+  });
+
+  it('resumes an oversized publication mid-window via intraPageOffset and reconstructs via contentCursor without repeating or skipping', async () => {
+    const huge13531 = {
+      ...capturedBusiness4658Publications.pub13531,
+      description: `Oversized report ${'Ω🏛️ '.repeat(5000)}`,
+    };
+    const pub13999 = {
+      ...capturedBusiness4658Publications.pub13680,
+      id: 13999,
+      description: 'Final correspondence after oversized report',
+    };
+    const rows = [
+      capturedBusiness4658Publications.pub14009,
+      capturedBusiness4658Publications.pub14009,
+      capturedBusiness4658Publications.pub13680,
+      huge13531,
+      pub13999,
+    ];
+    const requests = installCommittees((url) =>
+      rawJoinPublicationsPage(
+        rows,
+        Number(url.searchParams.get('Skip')),
+        Number(url.searchParams.get('Take')),
+      ),
+    );
+    const page1 = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      businessId: '4658',
+      limit: 1,
+    });
+    const out1 = ukparlGetCommittee.output.parse(page1.structuredContent);
+    expect(out1.items?.map((item) => item.recordId)).toEqual(['14009']);
+
+    // Call 2: Skip=1, Take=4 returns [14009, 13680, huge13531, 13999]; drops leading 14009, stops before huge13531.
+    const page2 = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      businessId: '4658',
+      limit: 4,
+      cursor: out1.page!.nextCursor!,
+    });
+    const out2 = ukparlGetCommittee.output.parse(page2.structuredContent);
+    expect(out2.delivery).toBe('full');
+    expect(out2.items?.map((item) => item.recordId)).toEqual(['13680']);
+    expect(out2.page).toMatchObject({ returned: 1, total: 5, hasMore: true });
+
+    // Call 3: resumes same window (Skip=1, Take=4) at intraPageOffset=1, outlines huge13531.
+    const page3Input = {
+      mode: 'publications' as const,
+      businessId: '4658',
+      limit: 4,
+      cursor: out2.page!.nextCursor!,
+    };
+    const page3 = await runToolContract(ukparlGetCommittee, page3Input);
+    const out3 = ukparlGetCommittee.output.parse(page3.structuredContent);
+    expect(out3.delivery).toBe('outline');
+    expect(out3.collectionPage).toMatchObject({ returned: 1, total: 5, hasMore: true });
+    const rebuilt3 = ukparlGetCommittee.output.parse({
+      ...((await retrieve(page3Input, page3)) as object),
+      delivery: 'full',
+    });
+    expect(rebuilt3.items).toHaveLength(1);
+    expect(reconstruct(rebuilt3.items![0]!)).toStrictEqual(huge13531);
+
+    // Call 4: resumes same window (Skip=1, Take=4) at intraPageOffset=2 even under a changed limit, then ends.
+    const page4 = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      businessId: '4658',
+      limit: 10,
+      cursor: out3.collectionPage!.nextCursor!,
+    });
+    const out4 = ukparlGetCommittee.output.parse(page4.structuredContent);
+    expect(out4.delivery).toBe('full');
+    expect(out4.items?.map((item) => item.recordId)).toEqual(['13999']);
+    expect(out4.page).toEqual({ returned: 1, total: 5, hasMore: false });
+    expect(
+      requests.some(
+        (url) => url.searchParams.get('Skip') === '1' && url.searchParams.get('Take') === '4',
+      ),
+    ).toBe(true);
+  });
+
+  it('still fails upstream_contract_mismatch on an empty raw publications page before totalResults', async () => {
+    const requests = installCommittees(() => page([], 4));
+    const result = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      businessId: '4658',
+      limit: 2,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.ServiceUnavailable,
+        data: { reason: 'upstream_contract_mismatch', retryable: false },
+      },
+    });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('rejects windowed cursor state on non-publications modes and forged publication windowTake/intraPageOffset before I/O', async () => {
+    const requests = installCommittees(() => page([{ id: 11 }], 2));
+    const searchCursorWithLastId = encodeCursor({
+      v: 1,
+      source: 'committees',
+      selector: 'search',
+      filters: digest({}),
+      offset: 1,
+      nativePageSize: 10,
+      lastRecordId: '11',
+    });
+    const forgedPubOverCap = encodeCursor({
+      v: 1,
+      source: 'committees',
+      selector: 'publications',
+      filters: digest({}),
+      offset: 0,
+      nativePageSize: 10,
+      windowTake: 251,
+      intraPageOffset: 1,
+    });
+    const forgedPubHalfWindow = encodeCursor({
+      v: 1,
+      source: 'committees',
+      selector: 'publications',
+      filters: digest({}),
+      offset: 0,
+      nativePageSize: 10,
+      windowTake: 10,
+    });
+    const forgedPubZeroIntra = encodeCursor({
+      v: 1,
+      source: 'committees',
+      selector: 'publications',
+      filters: digest({}),
+      offset: 0,
+      nativePageSize: 2,
+      windowTake: 10,
+      intraPageOffset: 0,
+    });
+    for (const input of [
+      { mode: 'search' as const, cursor: searchCursorWithLastId },
+      { mode: 'publications' as const, cursor: forgedPubOverCap },
+      { mode: 'publications' as const, cursor: forgedPubHalfWindow },
+      { mode: 'publications' as const, limit: 2, cursor: forgedPubZeroIntra },
+    ]) {
+      const result = await runToolContract(ukparlGetCommittee, input);
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        error: { data: { reason: 'invalid_cursor' } },
+      });
+    }
+    expect(requests).toHaveLength(0);
+  });
+
+  it('honors a smaller limit when resuming a mid-window publication cursor', async () => {
+    installCommittees(() =>
+      page(
+        [
+          { id: 101, description: 'P1' },
+          { id: 102, description: 'P2' },
+          { id: 103, description: 'P3' },
+          { id: 104, description: 'P4' },
+        ],
+        4,
+      ),
+    );
+    const midWindowCursor = encodeCursor({
+      v: 1,
+      source: 'committees',
+      selector: 'publications',
+      filters: digest({}),
+      offset: 0,
+      nativePageSize: 4,
+      windowTake: 4,
+      intraPageOffset: 1,
+    });
+    const page2 = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      limit: 1,
+      cursor: midWindowCursor,
+    });
+    const out2 = ukparlGetCommittee.output.parse(page2.structuredContent);
+    expect(out2.items?.map((item) => item.recordId)).toEqual(['102']);
+    expect(out2.page?.hasMore).toBe(true);
+    const page3 = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      limit: 2,
+      cursor: out2.page!.nextCursor!,
+    });
+    const out3 = ukparlGetCommittee.output.parse(page3.structuredContent);
+    expect(out3.items?.map((item) => item.recordId)).toEqual(['103', '104']);
+    expect(out3.page?.hasMore).toBe(false);
   });
 });

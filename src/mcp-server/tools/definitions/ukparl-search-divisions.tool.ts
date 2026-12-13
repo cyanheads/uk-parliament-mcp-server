@@ -23,9 +23,10 @@ import {
   HouseSchema,
   IdSchema,
   LICENCE_NOTICE,
-  LimitSchema,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   SourceSchema,
   validateDateRange,
 } from '@/services/parliament-http/parliament-models.js';
@@ -64,15 +65,21 @@ const SelectionSchema = z.object({
   lobby: optionalText(LobbySchema).describe(
     'Voters only: Commons aye/no/not_recorded or Lords content/not_content.',
   ),
-  limit: LimitSchema.describe(
-    `Effective collection limit; search default 5, cap 24 Commons/10 Lords; voters default 20/cap ${VOTERS_CAP}.`,
-  ),
+  limit: z
+    .number()
+    .int()
+    .positive()
+    .max(Number.MAX_SAFE_INTEGER)
+    .default(10)
+    .describe(
+      `Effective collection limit; search default 5, cap 24 Commons/10 Lords; voters default 20/cap ${VOTERS_CAP}.`,
+    ),
 });
 
 /** Search division summaries or select complete metadata, voter rows and party totals. */
 export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
   description:
-    'Search official Commons or Lords division summaries, or use detail, voters or party_totals with a divisionId from the same House. Search supports title/number text, member and inclusive division dates. Straight and curly apostrophes match literally. Member searches include memberVote with the recorded House-native lobby and teller flag. A first search page adds totalCount from the official House count when available. Detail preserves complete metadata and teller identities, with roster selectors for voters mode. Voters can filter exact source party labels and House-compatible lobbies. not_recorded means only the source list, never abstention. Party totals count listed non-tellers and tellers separately from official headline counts. Follow collection cursors with unchanged filters; reconstruct oversized content using contentCursor.',
+    'Search official Commons or Lords division summaries, or use detail, voters or party_totals with a divisionId from the same House. Search supports title/number text, member and inclusive division dates. Straight and curly apostrophes match literally. Member searches include memberVote (lobby, wasTeller) or memberLobbies on dual-lobby Commons rows. A first search page adds totalCount from the official House count when available. Detail preserves complete metadata and teller identities, with roster selectors for voters mode. Voters can filter exact source party labels and House-compatible lobbies. not_recorded means only the source list, never abstention. Party totals count listed non-tellers and tellers separately from official headline counts. Follow collection cursors with unchanged filters; reconstruct oversized content using contentCursor.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: SelectionSchema.extend({
     mode: z
@@ -81,11 +88,9 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
         ModeSchema.default('search'),
       )
       .describe('Operation; defaults to search; accepts case-insensitive canonical mode names.'),
-    limit: LimitSchema.unwrap()
-      .optional()
-      .describe(
-        `Positive safe integer; search default 5, cap 24 Commons/10 Lords; voters default 20/cap ${VOTERS_CAP}; detail and party_totals do not paginate.`,
-      ),
+    limit: limitInputSchema({ maxCap: VOTERS_CAP }).describe(
+      `Positive safe integer; search default 5, cap 24 Commons/10 Lords; voters default 20/cap ${VOTERS_CAP}; detail and party_totals do not paginate.`,
+    ),
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque search/voters collection continuation; repeat the same filters.',
     ),
@@ -386,7 +391,10 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
      * lookahead row that sets hasMore needs one of them.
      */
     const cap = input.mode === 'search' ? (input.house === 'commons' ? 24 : 10) : VOTERS_CAP;
-    const limit = Math.min(requested, cap);
+    const { limit, requestedLimit } =
+      input.mode === 'search' || input.mode === 'voters'
+        ? resolveLimit(requested, cap, 'ukparl_search_divisions', ctx)
+        : { limit: requested, requestedLimit: undefined };
     const { contentCursor, ...selection } = input;
     using call = getParliamentHttp().beginCall(ctx);
     // A content continuation re-reads its page for the same payload; the total rides only the first reply.
@@ -418,6 +426,13 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
       }),
       enrichmentFor: (selected) => {
         const totalCount = selected.page?.total ?? counted;
+        const dualLobbies =
+          selected.items
+            ?.filter((row) => row.memberLobbies !== undefined)
+            .map((row) => row.divisionId) ?? [];
+        const dualLobbyNotice = dualLobbies.length
+          ? ` Member voted in both lobbies on ${dualLobbies.length === 1 ? 'division' : 'divisions'} ${dualLobbies.join(', ')} (memberLobbies: ["aye", "no"], memberVote omitted).`
+          : '';
         return {
           applied: {
             selectionPath: '/selection' as const,
@@ -429,8 +444,8 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
             ...(selected.page ? { returned: selected.page.returned } : {}),
             dateSemantics: 'Inclusive source division dates; no implicit date window.',
           },
-          notice: `${LICENCE_NOTICE} Search results are summaries; use detail or voters with the returned House and divisionId.${input.house === 'commons' ? ' not_recorded is a source list, not abstention.' : ' Lords teller-recorded counts are vote totals, separate from teller identities.'}${requested > limit ? ` Requested limit ${requested} is capped at ${limit}.` : ''}${selected.page?.returned === 0 ? ' No matching rows. Broaden search filters or remove party/lobby filters.' : ''}${total?.status === 'unavailable' ? ` Search total unavailable: ${TOTAL_UNAVAILABLE[total.reason]}. Repeat this first-page search for totalCount, or follow page.nextCursor while page.hasMore is true.` : ''}${apostropheNotice}`,
-          ...(requested > limit ? { requestedLimit: requested } : {}),
+          notice: `${LICENCE_NOTICE} Search results are summaries; use detail or voters with the returned House and divisionId.${input.house === 'commons' ? ' not_recorded is a source list, not abstention.' : ' Lords teller-recorded counts are vote totals, separate from teller identities.'}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${limit}.` : ''}${selected.page?.returned === 0 ? ' No matching rows. Broaden search filters or remove party/lobby filters.' : ''}${total?.status === 'unavailable' ? ` Search total unavailable: ${TOTAL_UNAVAILABLE[total.reason]}. Repeat this first-page search for totalCount, or follow page.nextCursor while page.hasMore is true.` : ''}${dualLobbyNotice}${apostropheNotice}`,
+          ...(requestedLimit !== undefined ? { requestedLimit } : {}),
           ...(totalCount !== undefined ? { totalCount } : {}),
           ...(selected.page?.hasMore ? { truncation: { shown: selected.page.returned, cap } } : {}),
         };

@@ -28,9 +28,10 @@ import { getParliamentHttp } from '@/services/parliament-http/parliament-http-se
 import {
   HouseSchema,
   LICENCE_NOTICE,
-  LimitSchema,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   type Source,
   SourceSchema,
 } from '@/services/parliament-http/parliament-models.js';
@@ -289,7 +290,10 @@ const ReferenceSchema = z
       .optional()
       .describe('Associated department decimal identifier when supplied.'),
     house: z.string().nullish().describe('Source House label, or selected active-party House.'),
-    links: z.array(MemberLinkSchema).nullish().describe('Published party wrapper relationships.'),
+    links: z
+      .array(MemberLinkSchema)
+      .nullish()
+      .describe('Published party or register edition links.'),
   })
   .describe('Complete typed metadata from the selected reference directory.');
 
@@ -307,8 +311,8 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque collection cursor; repeat the same normalized filters.',
     ),
-    limit: LimitSchema.describe(
-      'Requested whole reference rows; positive safe integer, default 10, effective cap 20.',
+    limit: limitInputSchema({ defaultLimit: 10, maxCap: ROW_CAP }).describe(
+      'Requested whole reference rows; default 10, cap 20.',
     ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Opaque same-selection recursive content continuation.',
@@ -534,7 +538,6 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
     },
   ],
   async handler(input, ctx) {
-    const limit = Math.min(input.limit, ROW_CAP);
     const isStatic = input.topic === 'identifiers' || input.topic === 'coverage';
     const staticConflicts = (['house', 'nameContains', 'cursor'] as const).filter(
       (field) => input[field],
@@ -559,6 +562,12 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
         'invalid_mode_arguments',
         'topic=registers does not accept nameContains; omit it to list editions by publication date.',
       );
+    const { limit, requestedLimit } = resolveLimit(
+      input.limit,
+      ROW_CAP,
+      'ukparl_lookup_reference',
+      ctx,
+    );
     const tokens = input.nameContains?.toLowerCase().split(/\s+/).sort();
     const nameContains = tokens?.join(' ');
     const applied = {
@@ -568,10 +577,10 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
       limit,
       source: isStatic ? 'static_official_source_guide' : 'official_reference_api',
     };
-    let notice = `${LICENCE_NOTICE}${input.limit > ROW_CAP ? ` Requested limit ${input.limit} is capped at ${ROW_CAP} reference rows.` : ''}`;
+    let notice = `${LICENCE_NOTICE}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${ROW_CAP} reference rows.` : ''}`;
     const enrichment = {
       applied,
-      ...(input.limit > ROW_CAP ? { requestedLimit: input.limit } : {}),
+      ...(requestedLimit !== undefined ? { requestedLimit } : {}),
     };
     if (isStatic) {
       const payload =

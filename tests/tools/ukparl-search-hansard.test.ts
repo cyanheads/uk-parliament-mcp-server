@@ -5,8 +5,9 @@
 
 import { z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
-import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
+import { createMockContext, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlSearchHansard } from '@/mcp-server/tools/definitions/ukparl-search-hansard.tool.js';
 import { HansardItemSchema } from '@/services/hansard/hansard-schemas.js';
 import { initHansardService } from '@/services/hansard/hansard-service.js';
@@ -95,6 +96,8 @@ async function reconstruct(input: Record<string, unknown>, first?: Output): Prom
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  resetServerConfig();
   disposeParliamentHttp();
   vi.useRealTimers();
 });
@@ -959,5 +962,304 @@ describe('ukparl_search_hansard', () => {
     expect(page3.delivery).toBe('full');
     expect(page3.items!.map((row) => row.orderInDebateSection)).toEqual([4, 5]);
     expect(page3.page).toEqual({ returned: 2, total: 5, hasMore: false });
+  });
+
+  it('retrieves published corrections with verbatim HTML, echoes contributionKind, and emits corrections notice only on spoken hits with correctionsResultCount > 0', async () => {
+    // Captured live from hansard-api.parliament.uk Corrections.json for member 4125 on 2025-01-30.
+    const correctionsCapture = {
+      SearchTerms: null,
+      SpokenResultCount: 10,
+      WrittenResultCount: 0,
+      CorrectionsResultCount: 2,
+      DivisionsResultCount: 3,
+      Results: [
+        {
+          MemberName: 'Catherine McKinnell',
+          MemberId: 4125,
+          AttributedTo: 'Catherine McKinnell',
+          ItemId: 42198486,
+          ContributionExtId: '728DEEF4-DB34-4BAF-93E5-842556D6D6CD',
+          ContributionText: 'On reunification specifically...',
+          ContributionTextFull:
+            'It made it clear that <strong>if family group decision making cannot be conducted</strong> before a child becomes looked after, <strong>it should still be considered</strong> as an option later.',
+          HRSTag: 'hs_Para',
+          HansardSection: 'M2-M2',
+          Timecode: null,
+          DebateSection: 'Education',
+          DebateSectionId: 4826585,
+          DebateSectionExtId: 'A32F653A-D4E8-4B3B-8150-E1DB6602E29D',
+          SittingDate: '2025-01-30T00:00:00',
+          Section: 'Written Corrections',
+          House: 'Commons',
+          OrderInDebateSection: 4,
+          DebateSectionOrder: 5,
+          Rank: 0,
+        },
+        {
+          MemberName: 'Catherine McKinnell',
+          MemberId: 4125,
+          AttributedTo: 'Catherine McKinnell',
+          ItemId: 42198485,
+          ContributionExtId: '23689B3A-3982-4B8A-BC07-E985F56D6F08',
+          ContributionText: 'On reunification specifically...',
+          ContributionTextFull:
+            '<span id="vol_col126" class="cross-reference" data-house-id="1" data-column-number="126" data-volume-number="" data-external-id="F046B4EC-563C-40B3-8D74-97E372537112"><em></em>[<em>Official Report</em>]</span>',
+          HRSTag: 'hs_Para',
+          HansardSection: 'M2-M2',
+          Timecode: null,
+          DebateSection: 'Education',
+          DebateSectionId: 4826585,
+          DebateSectionExtId: 'A32F653A-D4E8-4B3B-8150-E1DB6602E29D',
+          SittingDate: '2025-01-30T00:00:00',
+          Section: 'Written Corrections',
+          House: 'Commons',
+          OrderInDebateSection: 3,
+          DebateSectionOrder: 5,
+          Rank: 0,
+        },
+      ],
+      TotalResultCount: 2,
+    };
+    const requests = installHansard((url) => {
+      if (url.pathname.endsWith('/Corrections.json')) {
+        if (url.searchParams.get('queryParameters.house') === 'Lords')
+          return {
+            SearchTerms: null,
+            SpokenResultCount: 0,
+            WrittenResultCount: 0,
+            CorrectionsResultCount: 0,
+            DivisionsResultCount: 0,
+            Results: [],
+            TotalResultCount: 0,
+          };
+        return correctionsCapture;
+      }
+      if (url.searchParams.get('queryParameters.searchTerm') === 'hospital')
+        return { ...spoken([contribution()]), CorrectionsResultCount: 0 };
+      return { ...spoken([contribution()]), CorrectionsResultCount: 2 };
+    });
+
+    const schema = z.toJSONSchema(ukparlSearchHansard.input, {
+      io: 'input',
+      target: 'draft-2020-12',
+    });
+    expect(schema.properties?.contributionKind).toMatchObject({
+      enum: ['spoken', 'corrections'],
+      default: 'spoken',
+    });
+
+    // Corrections route preserves verbatim HTML on both surfaces and omits the spoken->corrections notice.
+    const corr = await runToolContract(ukparlSearchHansard, {
+      memberId: '4125',
+      startDate: '2025-01-30',
+      endDate: '2025-01-30',
+      contributionKind: 'corrections',
+    });
+    const corrOut = output(corr);
+    expect(requests[0]!.pathname).toBe('/search/contributions/Corrections.json');
+    expect(corrOut.items).toHaveLength(2);
+    expect(corrOut.items![0]!.text).toContain('<strong>if family group decision making');
+    expect(corrOut.items![1]!.text).toContain(
+      'data-external-id="F046B4EC-563C-40B3-8D74-97E372537112"',
+    );
+    expect(corr.structuredContent).toMatchObject({
+      applied: { contributionKind: 'corrections' },
+    });
+    expect(renderedPayload(text(corr))).toMatchObject({
+      applied: { contributionKind: 'corrections' },
+    });
+    expect(String(renderedPayload(text(corr)).notice)).not.toContain(
+      'contributionKind: "corrections"',
+    );
+
+    // Empty Lords corrections search succeeds cleanly with no corrections notice.
+    const lordsEmpty = await runToolContract(ukparlSearchHansard, {
+      house: 'lords',
+      contributionKind: 'corrections',
+    });
+    expect(output(lordsEmpty)).toMatchObject({
+      items: [],
+      page: { returned: 0, total: 0, hasMore: false },
+    });
+    expect(String(renderedPayload(text(lordsEmpty)).notice)).not.toContain(
+      'contributionKind: "corrections"',
+    );
+
+    // Default (spoken) call with correctionsResultCount > 0 carries the corrections notice on both surfaces.
+    const spokenWithCorr = await runToolContract(ukparlSearchHansard, {
+      memberId: '4125',
+      startDate: '2025-01-30',
+      endDate: '2025-01-30',
+    });
+    output(spokenWithCorr);
+    expect(spokenWithCorr.structuredContent).toMatchObject({
+      applied: { contributionKind: 'spoken' },
+      notice: expect.stringContaining('contributionKind: "corrections"'),
+    });
+    expect(String(renderedPayload(text(spokenWithCorr)).notice)).toContain(
+      'contributionKind: "corrections"',
+    );
+
+    // Spoken call with correctionsResultCount: 0 omits the corrections notice.
+    const spokenZero = await runToolContract(ukparlSearchHansard, {
+      query: 'hospital',
+      house: 'commons',
+    });
+    output(spokenZero);
+    expect(String(renderedPayload(text(spokenZero)).notice)).not.toContain(
+      'contributionKind: "corrections"',
+    );
+
+    // Invalid contributionKind rejected before I/O.
+    const countBefore = requests.length;
+    const invalidInput: Record<string, unknown> = { contributionKind: 'written' };
+    const badKind = await runToolContract(ukparlSearchHansard, invalidInput);
+    expect(badKind.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(requests).toHaveLength(countBefore);
+  });
+
+  it('binds collection and content cursors to contributionKind and keeps sectionOrder conflict checks on corrections', async () => {
+    const bigText = '<p>Oversized correction HTML 文</p>'.repeat(1000);
+    const rows = [
+      { ...contribution(4), DebateSectionId: 4826585, OrderInDebateSection: 4 },
+      { ...contribution(3), DebateSectionId: 4826585, OrderInDebateSection: 3 },
+      { ...contribution(2), DebateSectionId: 4826585, OrderInDebateSection: 2 },
+      { ...contribution(1), DebateSectionId: 4826585, OrderInDebateSection: 1 },
+    ];
+    const requests = installHansard((url) => {
+      if (url.searchParams.get('queryParameters.memberId') === '99')
+        return spoken([{ ...contribution(1), ContributionTextFull: bigText }], 1);
+      const skip = Number(url.searchParams.get('queryParameters.skip'));
+      const take = Number(url.searchParams.get('queryParameters.take'));
+      return spoken(rows.slice(skip, skip + take), rows.length);
+    });
+
+    // sectionOrder=speaking works on corrections and reverses [4,3,2,1] -> [1,2,3,4].
+    const reversed = output(
+      await runToolContract(ukparlSearchHansard, {
+        contributionKind: 'corrections',
+        debateSectionId: '4826585',
+        sectionOrder: 'speaking',
+        limit: 4,
+      }),
+    );
+    expect(reversed.items!.map((row) => row.orderInDebateSection)).toEqual([1, 2, 3, 4]);
+    expect(requests.every((url) => url.pathname === '/search/contributions/Corrections.json')).toBe(
+      true,
+    );
+
+    // Conflict checks still reject before I/O under corrections.
+    const beforeConflict = requests.length;
+    error(
+      await runToolContract(ukparlSearchHansard, {
+        contributionKind: 'corrections',
+        sectionOrder: 'speaking',
+      }),
+      'invalid_mode_arguments',
+    );
+    error(
+      await runToolContract(ukparlSearchHansard, {
+        contributionKind: 'corrections',
+        debateSectionId: '4826585',
+        sectionOrder: 'speaking',
+        query: 'text',
+      }),
+      'invalid_mode_arguments',
+    );
+    expect(requests).toHaveLength(beforeConflict);
+
+    // Collection cursor incompatibility between spoken and corrections; omission matches spoken.
+    const spokenP1 = output(await runToolContract(ukparlSearchHansard, { limit: 1 }));
+    const corrP1 = output(
+      await runToolContract(ukparlSearchHansard, { contributionKind: 'corrections', limit: 1 }),
+    );
+    const beforeCursor = requests.length;
+    error(
+      await runToolContract(ukparlSearchHansard, {
+        contributionKind: 'corrections',
+        limit: 1,
+        cursor: spokenP1.page!.nextCursor,
+      }),
+      'invalid_cursor',
+    );
+    error(
+      await runToolContract(ukparlSearchHansard, {
+        contributionKind: 'spoken',
+        limit: 1,
+        cursor: corrP1.page!.nextCursor,
+      }),
+      'invalid_cursor',
+    );
+    expect(requests).toHaveLength(beforeCursor);
+    const resumedExplicitSpoken = output(
+      await runToolContract(ukparlSearchHansard, {
+        contributionKind: 'spoken',
+        limit: 1,
+        cursor: spokenP1.page!.nextCursor,
+      }),
+    );
+    expect(resumedExplicitSpoken.items).toHaveLength(1);
+
+    // Content cursor bound to contributionKind; omitted matches explicit spoken.
+    const spokenOutline = output(await runToolContract(ukparlSearchHansard, { memberId: '99' }));
+    expect(spokenOutline.delivery).toBe('outline');
+    const contentCursor = spokenOutline.contentPage!.entries![0]!.contentCursor;
+    error(
+      await runToolContract(ukparlSearchHansard, {
+        memberId: '99',
+        contributionKind: 'corrections',
+        contentCursor,
+      }),
+      'invalid_cursor',
+    );
+    const validExplicitSpoken = output(
+      await runToolContract(ukparlSearchHansard, {
+        memberId: '99',
+        contributionKind: 'spoken',
+        contentCursor,
+      }),
+    );
+    expect(validExplicitSpoken.delivery).not.toBe('full');
+  });
+
+  it('logs clamped limits under default mode, rejects over-cap limits before I/O and advertises strict JSON Schema maximum when UKPARL_CLAMP_LIMITS=false', async () => {
+    const requests = installHansard(() => spoken([contribution()]));
+    const ctx = createMockContext({ errors: ukparlSearchHansard.errors });
+    const infoSpy = vi.spyOn(ctx.log, 'info');
+    await ukparlSearchHansard.handler(ukparlSearchHansard.input.parse({ limit: 101 }), ctx);
+    expect(infoSpy).toHaveBeenCalledWith('Clamped limit to per-call cap.', {
+      tool: 'ukparl_search_hansard',
+      requestedLimit: 101,
+      cap: 100,
+    });
+    expect(requests).toHaveLength(1);
+
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+
+    const rejected = await runToolContract(ukparlSearchHansard, { limit: 101 });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(text(rejected)).toContain('100');
+    expect(requests).toHaveLength(1);
+
+    const allowed = await runToolContract(ukparlSearchHansard, { limit: 100 });
+    output(allowed);
+    expect(requests).toHaveLength(2);
+
+    // Fresh import under UKPARL_CLAMP_LIMITS=false advertises maximum: 100.
+    vi.resetModules();
+    const { ukparlSearchHansard: strictTool } = await import(
+      '@/mcp-server/tools/definitions/ukparl-search-hansard.tool.js'
+    );
+    const strictSchema = z.toJSONSchema(strictTool.input, {
+      io: 'input',
+      target: 'draft-2020-12',
+    });
+    expect(strictSchema.properties?.limit).toMatchObject({ maximum: 100 });
   });
 });

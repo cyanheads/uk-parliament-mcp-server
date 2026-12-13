@@ -17,13 +17,14 @@ import {
   HouseSchema,
   IdSchema,
   LICENCE_NOTICE,
-  LimitSchema,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   SourceSchema,
 } from '@/services/parliament-http/parliament-models.js';
 
-const LIMIT_CAP = 100;
+const LIMIT_CAP = 1800;
 
 /** Discover bills; summaries expose IDs for selected complete scrutiny records. */
 export const ukparlSearchBills = tool('ukparl_search_bills', {
@@ -51,9 +52,9 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
     memberId: optionalText(IdSchema).describe('Sponsoring member identifier.'),
     stageIds: z
       .array(IdSchema.describe('Reference stage identifier.'))
-      .max(20)
+      .max(49)
       .optional()
-      .describe('Reference stages, distinct from bill-specific stage IDs.'),
+      .describe('Up to 49 reference stages, distinct from bill-specific stage IDs.'),
     billTypeIds: z
       .array(IdSchema.describe('Reference bill type identifier.'))
       .max(20)
@@ -62,8 +63,8 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque collection continuation; preserve filters.',
     ),
-    limit: LimitSchema.describe(
-      `Requested bills; positive safe integer, default 10, cap ${LIMIT_CAP}; larger values are capped with a notice.`,
+    limit: limitInputSchema({ defaultLimit: 10, maxCap: LIMIT_CAP }).describe(
+      `Requested bills; default 10, cap ${LIMIT_CAP}; larger values clamp unless UKPARL_CLAMP_LIMITS=false.`,
     ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Opaque same-selection lossless content continuation.',
@@ -291,8 +292,13 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
     },
   ],
   async handler(input, ctx) {
+    const { limit, requestedLimit } = resolveLimit(
+      input.limit,
+      LIMIT_CAP,
+      'ukparl_search_bills',
+      ctx,
+    );
     using call = getParliamentHttp().beginCall(ctx);
-    const limit = Math.min(input.limit, LIMIT_CAP);
     const {
       cursor: _cursor,
       contentCursor: _contentCursor,
@@ -313,7 +319,7 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
       { ...filters, cursor: input.cursor, limit },
       call,
     );
-    const notice = `${LICENCE_NOTICE}${input.limit > limit ? ` Requested limit ${input.limit} is capped at ${limit}.` : ''}${result.payload.items.length === 0 ? ' No matches. Repeat ukparl_search_bills with a broader query or fewer named filters. Call ukparl_lookup_reference with topic=bill_stages or topic=bill_types to verify filter IDs.' : ''}`;
+    const notice = `${LICENCE_NOTICE}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${limit}.` : ''}${result.payload.items.length === 0 ? ' No matches. Repeat ukparl_search_bills with a broader query or fewer named filters. Call ukparl_lookup_reference with topic=bill_stages or topic=bill_types to verify filter IDs.' : ''}`;
     return deliverPayload(result.payload, {
       tool: 'ukparl_search_bills',
       selection: { ...filters, limit, cursor: input.cursor },
@@ -328,7 +334,7 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
         applied,
         notice,
         totalCount: selected.page.total,
-        ...(input.limit > limit ? { requestedLimit: input.limit } : {}),
+        ...(requestedLimit !== undefined ? { requestedLimit } : {}),
         ...(selected.page.hasMore
           ? { truncated: true, shown: selected.page.returned, cap: LIMIT_CAP }
           : {}),

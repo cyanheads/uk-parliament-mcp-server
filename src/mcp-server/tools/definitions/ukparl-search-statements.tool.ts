@@ -19,9 +19,10 @@ import {
   HouseSchema,
   IdSchema,
   LICENCE_NOTICE,
-  LimitSchema,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   SourceSchema,
   validateDateRange,
 } from '@/services/parliament-http/parliament-models.js';
@@ -31,7 +32,7 @@ import {
 } from '@/services/statements/statement-models.js';
 import { getStatements } from '@/services/statements/statements-service.js';
 
-const LIMIT_CAP = 100;
+const LIMIT_CAP = 1250;
 const FiltersSchema = z.object({
   query: z.string().optional().describe('Content search terms.'),
   uin: z.string().optional().describe('Uppercased source UIN, potentially shared across sessions.'),
@@ -102,10 +103,10 @@ export const ukparlSearchStatements = tool('ukparl_search_statements', {
     answeringBodyIds: z
       .array(IdSchema.describe('Official answering-body ID.'))
       .min(1)
-      .max(20)
+      .max(51)
       .optional()
       .describe(
-        'Up to 20 answering-body IDs resolved through ukparl_lookup_reference, matching any; search only.',
+        'Up to 51 answering-body IDs resolved through ukparl_lookup_reference, matching any; search only.',
       ),
     house: optionalText(HouseSchema).describe('Commons or Lords; search only.'),
     madeFrom: optionalText(DateShapeSchema).describe(
@@ -117,11 +118,9 @@ export const ukparlSearchStatements = tool('ukparl_search_statements', {
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque search continuation; repeat unchanged filters.',
     ),
-    limit: LimitSchema.removeDefault()
-      .optional()
-      .describe(
-        `Search page size, default 10, cap ${LIMIT_CAP}; larger safe integers are capped. Omit in detail.`,
-      ),
+    limit: limitInputSchema({ maxCap: LIMIT_CAP }).describe(
+      `Search page size; default 10, cap ${LIMIT_CAP}. Omit in detail.`,
+    ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Opaque lossless content continuation for this same selection.',
     ),
@@ -350,9 +349,13 @@ export const ukparlSearchStatements = tool('ukparl_search_statements', {
     }
     if (conflicts.length) throw ctx.fail('invalid_mode_arguments', conflicts.join(' '));
     validateDateRange(input.madeFrom, input.madeTo);
-    const requestedLimit = input.limit ?? 10;
-    const limit = Math.min(LIMIT_CAP, requestedLimit);
-    const capped = requestedLimit > LIMIT_CAP;
+    const { limit, requestedLimit } = resolveLimit(
+      input.limit ?? 10,
+      LIMIT_CAP,
+      'ukparl_search_statements',
+      ctx,
+    );
+    const capped = requestedLimit !== undefined;
     const applied = AppliedSchema.parse({
       mode,
       source: 'questions',

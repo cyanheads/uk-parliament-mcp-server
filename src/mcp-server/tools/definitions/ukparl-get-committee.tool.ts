@@ -14,6 +14,7 @@ import {
   getCommittees,
 } from '@/services/committees/committees-service.js';
 import {
+  encodeCursor,
   invalidCursor,
   pageFor,
   readCollectionCursor,
@@ -30,12 +31,16 @@ import {
   DateShapeSchema,
   IdSchema,
   LICENCE_NOTICE,
-  LimitSchema,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   SourceSchema,
   validateDateRange,
 } from '@/services/parliament-http/parliament-models.js';
+
+const MAX_LIMIT_CAP = 800;
+const MAX_PUBLICATION_WINDOW_READS = 5;
 
 const ModeSchema = z.enum([
   'search',
@@ -200,11 +205,9 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque collection continuation; repeat unchanged filters. It resumes at its offset under any limit.',
     ),
-    limit: LimitSchema.removeDefault()
-      .optional()
-      .describe(
-        'Whole records per collection page, default 10, cap 100; larger safe integers clamp to 100 with a notice. Omit for singular modes.',
-      ),
+    limit: limitInputSchema({ maxCap: MAX_LIMIT_CAP }).describe(
+      'Records/page, default 10 (caps: search 400, members 800, inquiries 550, publications 250, written 400, oral 200). Omit on singular modes.',
+    ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Opaque same-selection content continuation; reconstruct records before advancing collection cursor.',
     ),
@@ -543,9 +546,23 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
     validateDateRange(input.openedFrom, input.openedTo);
     validateDateRange(input.publishedFrom, input.publishedTo);
     if (mode === 'members') filters.membership = input.membership ?? 'all';
-    const cap = 100;
-    const requestedLimit = input.limit ?? 10;
-    const limit = Math.min(cap, requestedLimit);
+    const cap =
+      mode === 'search'
+        ? 400
+        : mode === 'members'
+          ? 800
+          : mode === 'inquiries'
+            ? 550
+            : mode === 'publications'
+              ? 250
+              : input.evidenceType === 'written'
+                ? 400
+                : 200;
+    const resolved = paged
+      ? resolveLimit(input.limit ?? 10, cap, 'ukparl_get_committee', ctx)
+      : undefined;
+    const limit = resolved?.limit ?? 10;
+    const requestedLimit = resolved?.requestedLimit;
     const selection = { mode, filters, ...(paged ? { limit, cursor: input.cursor } : {}) };
     const applied = AppliedSchema.parse({
       mode,
@@ -564,11 +581,11 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
           }
         : {}),
     });
-    const notice = `${LICENCE_NOTICE} Committee personId and membership recordId are source-specific; memberId comes only from memberInfo.mnisId. Inquiries includes every business type, including isInquiry=false. A null file URL is unavailable; apiRoute is a relative Committees API route returning base64 JSON, not a public page, and additionalContentUrl may provide the published report. Only mode=evidence_document downloads a file: the evidence Html rendition, verbatim, without text extraction.${paged && requestedLimit > cap ? ` Requested limit ${requestedLimit} is capped at ${cap}.` : ''}`;
+    const notice = `${LICENCE_NOTICE} Committee personId and membership recordId are source-specific; memberId comes only from memberInfo.mnisId. Inquiries includes every business type, including isInquiry=false. A null file URL is unavailable; apiRoute is a relative Committees API route returning base64 JSON, not a public page, and additionalContentUrl may provide the published report. Only mode=evidence_document downloads a file: the evidence Html rendition, verbatim, without text extraction.${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${limit}.` : ''}`;
     const enrichment = {
       applied,
       notice,
-      ...(paged && requestedLimit > cap ? { requestedLimit } : {}),
+      ...(requestedLimit !== undefined ? { requestedLimit } : {}),
     };
     if (!paged) {
       using call = getParliamentHttp().beginCall(ctx);
@@ -628,10 +645,207 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       selector: mode,
       filters,
       nativePageSize: limit,
+      allowWindowed: mode === 'publications',
     });
+    if (
+      mode === 'publications' &&
+      ((cursor.windowTake !== undefined) !== (cursor.intraPageOffset !== undefined) ||
+        (cursor.windowTake !== undefined &&
+          (cursor.windowTake > cap || cursor.intraPageOffset === 0)))
+    )
+      invalidCursor();
     using call = getParliamentHttp().beginCall(ctx);
     const service = getCommittees();
     const committeeId = input.committeeId;
+    if (mode === 'publications') {
+      const publicationFilters = {
+        ...filters,
+        sortOrder:
+          input.sortOrder === undefined
+            ? undefined
+            : CommitteePublicationSortSchema.parse(input.sortOrder),
+      };
+      let windowSkip = cursor.offset;
+      let windowTake = cursor.windowTake ?? limit;
+      let activeIntraOffset = cursor.intraPageOffset ?? 0;
+      let activeLastRecordId = cursor.lastRecordId;
+      let reads = 0;
+      let shortWindow = false;
+      let droppedLeadingDuplicate = false;
+      let exhaustedWindowReads = false;
+      let response: Awaited<ReturnType<typeof service.publications>>;
+      let windowItems: z.infer<typeof CommitteeRecordSchema>[];
+      let remainingItems: z.infer<typeof CommitteeRecordSchema>[];
+
+      while (true) {
+        response = await service.publications(
+          call,
+          committeeId,
+          input.businessId,
+          input.query,
+          windowSkip,
+          windowTake,
+          publicationFilters,
+        );
+        reads++;
+        const rawItems = response.data.items;
+        const totalResults = response.data.totalResults;
+        if (rawItems.length > windowTake || (rawItems.length === 0 && windowSkip < totalResults))
+          throw ctx.fail(
+            'upstream_contract_mismatch',
+            'Committee collection does not agree with its requested size or source total.',
+          );
+        const expectedRaw = Math.max(0, Math.min(windowTake, totalResults - windowSkip));
+        if (rawItems.length < expectedRaw) shortWindow = true;
+
+        let dropCount = 0;
+        if (activeLastRecordId !== undefined) {
+          while (
+            dropCount < rawItems.length &&
+            rawItems[dropCount]?.recordId === activeLastRecordId
+          )
+            dropCount++;
+        }
+        if (dropCount > 0) droppedLeadingDuplicate = true;
+        windowItems = dropCount > 0 ? rawItems.slice(dropCount) : rawItems;
+        remainingItems =
+          activeIntraOffset > 0
+            ? windowItems.slice(activeIntraOffset, activeIntraOffset + limit)
+            : windowItems;
+
+        if (remainingItems.length > 0) break;
+
+        const nextSkip = windowSkip + windowTake;
+        if (nextSkip >= totalResults) break;
+
+        windowSkip = nextSkip;
+        activeIntraOffset = 0;
+        windowTake = limit;
+        if (windowItems.length > 0)
+          activeLastRecordId = windowItems.at(-1)?.recordId ?? activeLastRecordId;
+        if (reads >= MAX_PUBLICATION_WINDOW_READS) {
+          exhaustedWindowReads = true;
+          break;
+        }
+      }
+
+      const finalResponse = response;
+      const finalWindowSkip = windowSkip;
+      const finalWindowTake = windowTake;
+      const finalIntraOffset = activeIntraOffset;
+      const finalEntryLastRecordId = activeLastRecordId;
+      const finalWindowItems = windowItems;
+      const totalResults = finalResponse.data.totalResults;
+
+      const encodePublicationCursor = (state: {
+        offset: number;
+        lastRecordId?: string | undefined;
+        windowTake?: number;
+        intraPageOffset?: number;
+      }) =>
+        encodeCursor({
+          v: 1,
+          source: 'committees',
+          selector: 'publications',
+          filters: cursor.filters,
+          offset: state.offset,
+          nativePageSize: limit,
+          ...(state.windowTake !== undefined ? { windowTake: state.windowTake } : {}),
+          ...(state.intraPageOffset !== undefined
+            ? { intraPageOffset: state.intraPageOffset }
+            : {}),
+          ...(state.lastRecordId !== undefined ? { lastRecordId: state.lastRecordId } : {}),
+        });
+
+      const buildPublicationPage = (shown: z.infer<typeof CommitteeRecordSchema>[]) => {
+        if (exhaustedWindowReads) {
+          return {
+            returned: 0,
+            total: totalResults,
+            hasMore: true,
+            nextCursor: encodePublicationCursor({
+              offset: finalWindowSkip,
+              lastRecordId: finalEntryLastRecordId,
+            }),
+          };
+        }
+        if (shown.length === 0) return { returned: 0, total: totalResults, hasMore: false };
+        const consumed = finalIntraOffset + shown.length;
+        if (consumed < finalWindowItems.length) {
+          return {
+            returned: shown.length,
+            total: totalResults,
+            hasMore: true,
+            nextCursor: encodePublicationCursor({
+              offset: finalWindowSkip,
+              windowTake: finalWindowTake,
+              intraPageOffset: consumed,
+              lastRecordId: finalEntryLastRecordId,
+            }),
+          };
+        }
+        const nextOffset = finalWindowSkip + finalWindowTake;
+        const hasMore = nextOffset < totalResults;
+        return {
+          returned: shown.length,
+          total: totalResults,
+          hasMore,
+          ...(hasMore
+            ? {
+                nextCursor: encodePublicationCursor({
+                  offset: nextOffset,
+                  lastRecordId: shown.at(-1)?.recordId ?? finalEntryLastRecordId,
+                }),
+              }
+            : {}),
+        };
+      };
+
+      const rawTotalDisclosure =
+        " page.total reflects the source's raw totalResults, which can count duplicate join rows.";
+      const publicationNotice = exhaustedWindowReads
+        ? ` Leading duplicate publication rows spanned ${MAX_PUBLICATION_WINDOW_READS} source windows; follow page.nextCursor to continue.${rawTotalDisclosure}`
+        : droppedLeadingDuplicate && remainingItems.length === 0
+          ? ` Remaining source rows repeated the last emitted publication; pagination is complete.${rawTotalDisclosure}`
+          : shortWindow || droppedLeadingDuplicate
+            ? rawTotalDisclosure
+            : '';
+
+      const collection = collectionOf(remainingItems, (shown) => ({
+        mode,
+        filters,
+        source: finalResponse.source,
+        sourcePage: {
+          itemsPerPage: finalResponse.data.itemsPerPage,
+          links: finalResponse.data.links,
+          itemsState: finalResponse.data.itemsState,
+        },
+        items: shown,
+        page: buildPublicationPage(shown),
+        ...(remainingItems.length === 0 && !droppedLeadingDuplicate && !exhaustedWindowReads
+          ? {
+              guidance:
+                'No website-visible records matched; broaden the text, change the membership selector, or discover another committee ID with mode=search.',
+            }
+          : {}),
+      }));
+      return deliverPayload(collection.repage(remainingItems), {
+        tool: 'ukparl_get_committee',
+        selection,
+        contentCursor: input.contentCursor,
+        collection,
+        retained: (selected) => ({ source: selected.source, page: selected.page }),
+        enrichmentFor: (selected) => ({
+          ...enrichment,
+          total: selected.page.total,
+          truncated: selected.page.hasMore,
+          shown: selected.page.returned,
+          cap,
+          notice: `${notice}${publicationNotice}${selected.page.returned === 0 && !droppedLeadingDuplicate && !exhaustedWindowReads ? ' No records matched; broaden the selection.' : ''}`,
+        }),
+        applyEnrichment: (values) => ctx.enrich(values),
+      });
+    }
     const response =
       mode === 'search'
         ? await service.search(
@@ -672,23 +886,7 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
                       ? undefined
                       : CommitteeBusinessSortSchema.parse(input.sortOrder),
                 })
-              : mode === 'publications'
-                ? await service.publications(
-                    call,
-                    committeeId,
-                    input.businessId,
-                    input.query,
-                    cursor.offset,
-                    limit,
-                    {
-                      ...filters,
-                      sortOrder:
-                        input.sortOrder === undefined
-                          ? undefined
-                          : CommitteePublicationSortSchema.parse(input.sortOrder),
-                    },
-                  )
-                : invalidCursor();
+              : invalidCursor();
     const items = response.data.items;
     if (items.length > limit || (items.length === 0 && cursor.offset < response.data.totalResults))
       throw ctx.fail(

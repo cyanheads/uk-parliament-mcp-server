@@ -4,6 +4,8 @@
  */
 import { z } from '@cyanheads/mcp-ts-core';
 import { invalidParams } from '@cyanheads/mcp-ts-core/errors';
+import { ATTR_MCP_TOOL_NAME, createCounter } from '@cyanheads/mcp-ts-core/utils';
+import { getServerConfig, readClampLimitsForSchema } from '@/config/server-config.js';
 
 /** Blank optional form fields are omitted before their validators run. */
 export function optionalText<T extends z.ZodType>(schema: T) {
@@ -114,8 +116,57 @@ export const PageSchema = z
   .meta({ id: 'Page' });
 /** Whole-item collection page. */
 export type Page = z.infer<typeof PageSchema>;
-/** Shared caller workload request; clamp to each collection cap after parsing. */
-export const LimitSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).default(10);
+
+const clampedLimitCounter = createCounter(
+  'ukparl.limit.clamped',
+  'Count of tool calls whose requested limit was clamped to the per-call cap.',
+);
+
+/**
+ * Build a tool `limit` input schema: unclamped by default (clamped in handler with notice, log and
+ * counter), or capped with a strict JSON Schema `maximum` when `UKPARL_CLAMP_LIMITS=false`.
+ */
+export function limitInputSchema(options: {
+  defaultLimit: number;
+  maxCap: number;
+}): z.ZodDefault<z.ZodNumber>;
+export function limitInputSchema(options: {
+  defaultLimit?: undefined;
+  maxCap: number;
+}): z.ZodOptional<z.ZodNumber>;
+export function limitInputSchema(options: { defaultLimit?: number | undefined; maxCap: number }) {
+  const max = readClampLimitsForSchema() ? Number.MAX_SAFE_INTEGER : options.maxCap;
+  const base = z.number().int().positive().max(max);
+  return options.defaultLimit !== undefined ? base.default(options.defaultLimit) : base.optional();
+}
+
+/**
+ * Resolve caller `limit` against the active mode/section cap.
+ * Under default clamping, logs once and increments `ukparl.limit.clamped`; under
+ * `UKPARL_CLAMP_LIMITS=false`, rejects over-cap values with `InvalidParams` before I/O.
+ */
+export function resolveLimit(
+  requested: number,
+  cap: number,
+  toolName: string,
+  ctx: { log: { info: (message: string, data?: Record<string, unknown>) => void } },
+): { limit: number; requestedLimit?: number } {
+  if (requested <= cap) return { limit: requested };
+  if (!getServerConfig().clampLimits) {
+    throw invalidParams(`limit must be at most ${cap} for this selection.`, {
+      field: 'limit',
+      cap,
+      requestedLimit: requested,
+    });
+  }
+  ctx.log.info('Clamped limit to per-call cap.', {
+    tool: toolName,
+    requestedLimit: requested,
+    cap,
+  });
+  clampedLimitCounter.add(1, { [ATTR_MCP_TOOL_NAME]: toolName });
+  return { limit: cap, requestedLimit: requested };
+}
 /** Advertise date syntax while leaving calendar and range errors to handlers. */
 export const DateShapeSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** Check calendar dates before any I/O. */

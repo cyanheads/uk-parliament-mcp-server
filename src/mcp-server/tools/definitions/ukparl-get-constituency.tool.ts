@@ -29,9 +29,10 @@ import { getParliamentHttp } from '@/services/parliament-http/parliament-http-se
 import {
   IdSchema,
   LICENCE_NOTICE,
-  LimitSchema,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   SourceSchema,
 } from '@/services/parliament-http/parliament-models.js';
 
@@ -142,11 +143,9 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
     cursor: optionalText(z.string().min(1)).describe(
       'Collection continuation; repeat unchanged inputs.',
     ),
-    limit: LimitSchema.removeDefault()
-      .optional()
-      .describe(
-        `Rows per page: default ${DEFAULT_LIMIT}, cap ${AREA_LIMIT} with area and ${CONSTITUENCY_SEARCH_TAKE_MAX} otherwise. Larger limits are capped with a notice.`,
-      ),
+    limit: limitInputSchema({ maxCap: AREA_LIMIT }).describe(
+      `Rows per page: default ${DEFAULT_LIMIT}, cap ${AREA_LIMIT} with area and ${CONSTITUENCY_SEARCH_TAKE_MAX} otherwise.`,
+    ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Continuation for an oversized record.',
     ),
@@ -155,6 +154,7 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
   enrichment: {
     applied: AppliedSchema.optional().describe('Effective operation and page size.'),
     notice: z.string().optional().describe('Licence, field-meaning and limit notices.'),
+    requestedLimit: z.number().int().optional().describe('Caller limit when capped.'),
     truncated: z.boolean().optional().describe('More rows remain.'),
     shown: z.number().int().min(0).max(AREA_LIMIT).optional().describe('Rows on this page.'),
     cap: z
@@ -165,6 +165,7 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
   enrichmentTrailer: {
     applied: { render: enrichmentField('applied') },
     notice: { render: enrichmentField('notice') },
+    requestedLimit: { render: enrichmentField('requestedLimit') },
     truncated: { render: enrichmentField('truncated') },
     shown: { render: enrichmentField('shown') },
     cap: { render: enrichmentField('cap') },
@@ -324,22 +325,6 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
   ],
   async handler(input, ctx) {
     const { mode } = input;
-    const paged = mode === 'search' || mode === 'representations' || mode === 'election_results';
-    const cap: typeof AREA_LIMIT | typeof CONSTITUENCY_SEARCH_TAKE_MAX =
-      mode === 'search' && input.area !== undefined ? AREA_LIMIT : CONSTITUENCY_SEARCH_TAKE_MAX;
-    const requestedLimit = input.limit ?? DEFAULT_LIMIT;
-    const limit = Math.min(cap, requestedLimit);
-    const capped = paged && requestedLimit > cap;
-    const applied = { mode, source: 'members' as const, ...(paged ? { limit } : {}) };
-    const areaNotice =
-      mode === 'search' && input.area !== undefined
-        ? ` Area browse returns seat ID, name, country and region only; use mode=detail with constituencyId for dates and current MP.${input.area === 'England' ? ' England seats are assembled across all nine English regions, sorted by name.' : ''}`
-        : '';
-    const notice = `${LICENCE_NOTICE} ${MODE_NOTICES[mode]}${areaNotice}${capped ? ` Requested limit ${requestedLimit} is capped at ${cap}.` : ''}`;
-    const enrichment = { applied, notice };
-    ctx.enrich.notice(notice);
-    ctx.enrich({ applied });
-
     const missingId = `mode=${mode} requires constituencyId; find a current seat's with mode=search, or ${ABOLISHED_SEAT_ID}.`;
     const conflicts: string[] = [];
     if (mode !== 'search' && input.constituencyId === undefined) conflicts.push(missingId);
@@ -357,6 +342,25 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
       );
     }
     if (conflicts.length > 0) throw ctx.fail('invalid_mode_arguments', conflicts.join(' '));
+
+    const paged = mode === 'search' || mode === 'representations' || mode === 'election_results';
+    const cap: typeof AREA_LIMIT | typeof CONSTITUENCY_SEARCH_TAKE_MAX =
+      mode === 'search' && input.area !== undefined ? AREA_LIMIT : CONSTITUENCY_SEARCH_TAKE_MAX;
+    const { limit, requestedLimit } = paged
+      ? resolveLimit(input.limit ?? DEFAULT_LIMIT, cap, 'ukparl_get_constituency', ctx)
+      : { limit: DEFAULT_LIMIT, requestedLimit: undefined };
+    const applied = { mode, source: 'members' as const, ...(paged ? { limit } : {}) };
+    const areaNotice =
+      mode === 'search' && input.area !== undefined
+        ? ` Area browse returns seat ID, name, country and region only; use mode=detail with constituencyId for dates and current MP.${input.area === 'England' ? ' England seats are assembled across all nine English regions, sorted by name.' : ''}`
+        : '';
+    const notice = `${LICENCE_NOTICE} ${MODE_NOTICES[mode]}${areaNotice}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${cap}.` : ''}`;
+    const enrichment = {
+      applied,
+      notice,
+      ...(requestedLimit !== undefined ? { requestedLimit } : {}),
+    };
+    ctx.enrich(enrichment);
 
     const selection = {
       mode,

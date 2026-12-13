@@ -2,9 +2,11 @@
  * @fileoverview Written-statement contracts on both MCP consumption surfaces.
  * @module tests/tools/ukparl-search-statements.test
  */
+import { z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlSearchStatements } from '@/mcp-server/tools/definitions/ukparl-search-statements.tool.js';
 import { disposeMembers, initMembers } from '@/services/members/members-service.js';
 import {
@@ -72,6 +74,8 @@ function installProduction(answer: () => Response | Promise<Response>) {
   return () => requests;
 }
 afterEach(() => {
+  vi.unstubAllEnvs();
+  resetServerConfig();
   disposeStatements();
   disposeMembers();
   disposeParliamentHttp();
@@ -355,7 +359,7 @@ describe('ukparl_search_statements', () => {
   });
 
   it.each([
-    { answeringBodyIds: Array.from({ length: 21 }, (_, index) => String(index + 1)) },
+    { answeringBodyIds: Array.from({ length: 52 }, (_, index) => String(index + 1)) },
     { memberId: '2147483648' },
     { statementId: 'HLWS419', mode: 'detail' },
     { madeTo: '23/10/2026' },
@@ -368,38 +372,112 @@ describe('ukparl_search_statements', () => {
     expect(requests).toEqual([]);
   });
 
-  it('defaults to ten records and clamps an over-cap limit to 100 with a notice', async () => {
+  it('accepts up to 51 answeringBodyIds, rejects a 52nd naming answeringBodyIds, and preserves unknown_reference_id diagnostics', async () => {
+    expect(ukparlSearchStatements.input.shape.answeringBodyIds.description).toContain('Up to 51');
+    const all51 = Array.from({ length: 51 }, (_, index) => String(index + 1));
+    const { requests } = installStatements((url) =>
+      url.hostname.startsWith('members-') ? answeringBodies(51) : page([statement()], 1),
+    );
+    const ok51 = await run({ answeringBodyIds: all51, limit: 1 });
+    expect(output(ok51).items).toHaveLength(1);
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/Reference/AnsweringBodies',
+      '/api/writtenstatements/statements',
+    ]);
+    expect(requests[1]!.searchParams.getAll('answeringBodies')).toEqual(all51);
+
+    const before52 = requests.length;
+    const bad52 = await run({ answeringBodyIds: [...all51, '52'] });
+    expect(bad52.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(text(bad52)).toContain('answeringBodyIds');
+    expect(requests).toHaveLength(before52);
+
+    const unknownIn51 = await run({ answeringBodyIds: [...all51.slice(0, 50), '99999'] });
+    expectFailure(
+      unknownIn51,
+      'unknown_reference_id',
+      'answeringBodyIds 99999 is not an answering-body ID',
+      'topic=answering_bodies',
+    );
+  });
+
+  it('defaults to ten records and clamps an over-cap limit to 1250 with a notice', async () => {
+    expect(ukparlSearchStatements.input.shape.limit.description).toMatch(/default 10, cap 1250/);
     const { requests } = installStatements(() => page([]));
     const defaulted = await run();
     expect(output(defaulted)).toMatchObject({ items: [] });
     expect(requests.at(-1)!.searchParams.get('take')).toBe('10');
-    expect(defaulted.structuredContent).toMatchObject({ applied: { limit: 10 }, cap: 100 });
+    expect(defaulted.structuredContent).toMatchObject({ applied: { limit: 10 }, cap: 1250 });
     expect(defaulted.structuredContent).not.toHaveProperty('requestedLimit');
-    for (const limit of [150, Number.MAX_SAFE_INTEGER]) {
+    for (const limit of [1251, Number.MAX_SAFE_INTEGER]) {
       const capped = await run({ limit });
       expect(capped.structuredContent).toMatchObject({
-        applied: { limit: 100 },
+        applied: { limit: 1250 },
         requestedLimit: limit,
-        cap: 100,
+        cap: 1250,
       });
-      expect(requests.at(-1)!.searchParams.get('take')).toBe('100');
-      expect(text(capped)).toContain(`Requested limit ${limit} is capped at 100.`);
+      expect(requests.at(-1)!.searchParams.get('take')).toBe('1250');
+      expect(text(capped)).toContain(`Requested limit ${limit} is capped at 1250.`);
     }
   });
 
-  it('returns a full 100-record page whole at the cap', async () => {
-    const rows = Array.from({ length: 120 }, (_, index) => ({
+  it('returns a full 1250-record page whole at the cap and rejects limit=1251 when UKPARL_CLAMP_LIMITS=false', async () => {
+    const rows = Array.from({ length: 1260 }, (_, index) => ({
       ...commonsStatement(1950000 + index),
-      text: `${'Synthetic preview 文 '.repeat(12)}...`,
+      text: 'Short preview',
     }));
-    installStatements(paged(rows));
-    const result = await run({ limit: 100 });
+    const { requests } = installStatements(paged(rows));
+    const result = await run({ limit: 1250 });
     const value = output(result);
     expect(value.delivery).toBe('full');
-    expect(value.items).toHaveLength(100);
-    expect(value.page).toMatchObject({ returned: 100, total: 120, hasMore: true });
-    expect(result.structuredContent).toMatchObject({ shown: 100, truncated: true, total: 120 });
-    expect(renderedPayload(text(result)).items).toHaveLength(100);
+    expect(value.items).toHaveLength(1250);
+    expect(value.page).toMatchObject({ returned: 1250, total: 1260, hasMore: true });
+    expect(result.structuredContent).toMatchObject({
+      shown: 1250,
+      truncated: true,
+      total: 1260,
+      cap: 1250,
+    });
+    expect(renderedPayload(text(result)).items).toHaveLength(1250);
+
+    // Resuming the collection cursor under a smaller limit returns the remaining 10 records.
+    const rest = output(await run({ limit: 20, cursor: value.page!.nextCursor }));
+    expect(rest.items).toHaveLength(10);
+    expect(rest.page).toEqual({ returned: 10, total: 1260, hasMore: false });
+
+    const ctx = createMockContext({ errors: ukparlSearchStatements.errors });
+    const infoSpy = vi.spyOn(ctx.log, 'info');
+    await ukparlSearchStatements.handler(ukparlSearchStatements.input.parse({ limit: 1251 }), ctx);
+    expect(infoSpy).toHaveBeenCalledWith('Clamped limit to per-call cap.', {
+      tool: 'ukparl_search_statements',
+      requestedLimit: 1251,
+      cap: 1250,
+    });
+
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const beforeStrict = requests.length;
+    const rejected = await run({ limit: 1251 });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(text(rejected)).toContain('1250');
+    expect(requests).toHaveLength(beforeStrict);
+
+    // Fresh import under UKPARL_CLAMP_LIMITS=false advertises maximum: 1250 and keeps limit optional for detail.
+    vi.resetModules();
+    const { ukparlSearchStatements: strictTool } = await import(
+      '@/mcp-server/tools/definitions/ukparl-search-statements.tool.js'
+    );
+    const strictSchema = z.toJSONSchema(strictTool.input, {
+      io: 'input',
+      target: 'draft-2020-12',
+    });
+    expect(strictSchema.properties?.limit).toMatchObject({ maximum: 1250 });
+    expect(strictTool.input.parse({ mode: 'detail', statementId: '1' }).limit).toBeUndefined();
   });
 
   it('walks first, second and last pages by whole records, then succeeds empty past the end', async () => {

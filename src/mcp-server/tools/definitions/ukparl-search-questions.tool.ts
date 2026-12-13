@@ -19,16 +19,17 @@ import {
   HouseSchema,
   IdSchema,
   LICENCE_NOTICE,
-  LimitSchema,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   SourceSchema,
   validateDateRange,
 } from '@/services/parliament-http/parliament-models.js';
 import { QuestionRecordSchema, toQuestionRecord } from '@/services/questions/question-models.js';
 import { getQuestions } from '@/services/questions/questions-service.js';
 
-const LIMIT_CAP = 100;
+const LIMIT_CAP = 500;
 const FiltersSchema = z.object({
   query: z.string().optional().describe('Content search terms.'),
   uin: z
@@ -50,6 +51,8 @@ const FiltersSchema = z.object({
   tabledTo: z.string().optional().describe('Inclusive tabling end date.'),
   answeredFrom: z.string().optional().describe('Inclusive answer start date.'),
   answeredTo: z.string().optional().describe('Inclusive answer end date.'),
+  correctedFrom: z.string().optional().describe('Correction start date.'),
+  correctedTo: z.string().optional().describe('Correction end date.'),
 });
 const AppliedSchema = z.object({
   mode: z.enum(['search', 'detail']).describe('Selected mode.'),
@@ -121,10 +124,10 @@ export const ukparlSearchQuestions = tool('ukparl_search_questions', {
     answeringBodyIds: z
       .array(IdSchema.describe('Official answering-body ID.'))
       .min(1)
-      .max(20)
+      .max(51)
       .optional()
       .describe(
-        'Up to 20 answering-body IDs resolved through ukparl_lookup_reference; search only.',
+        'Up to 51 answering-body IDs resolved through ukparl_lookup_reference; search only.',
       ),
     house: optionalText(HouseSchema).describe('Commons or Lords; search only.'),
     answered: z
@@ -145,14 +148,16 @@ export const ukparlSearchQuestions = tool('ukparl_search_questions', {
     answeredTo: optionalText(DateShapeSchema).describe(
       'Inclusive answer end YYYY-MM-DD, including holding replies; search only.',
     ),
+    correctedFrom: optionalText(DateShapeSchema).describe(
+      'Correction start YYYY-MM-DD; search only.',
+    ),
+    correctedTo: optionalText(DateShapeSchema).describe('Correction end YYYY-MM-DD; search only.'),
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque search continuation; repeat unchanged filters.',
     ),
-    limit: LimitSchema.removeDefault()
-      .optional()
-      .describe(
-        'Search page size, default 10, cap 100; larger safe integers are capped. Omit in detail.',
-      ),
+    limit: limitInputSchema({ maxCap: LIMIT_CAP }).describe(
+      `Search page size; default 10, cap ${LIMIT_CAP}. Omit in detail.`,
+    ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Opaque lossless content continuation for this same selection.',
     ),
@@ -365,6 +370,8 @@ export const ukparlSearchQuestions = tool('ukparl_search_questions', {
       tabledTo: input.tabledTo,
       answeredFrom: input.answeredFrom,
       answeredTo: input.answeredTo,
+      correctedFrom: input.correctedFrom,
+      correctedTo: input.correctedTo,
     });
     const conflicts: string[] = [];
     if (mode === 'search' && questionId !== undefined)
@@ -385,9 +392,14 @@ export const ukparlSearchQuestions = tool('ukparl_search_questions', {
     if (conflicts.length) throw ctx.fail('invalid_mode_arguments', conflicts.join(' '));
     validateDateRange(input.tabledFrom, input.tabledTo);
     validateDateRange(input.answeredFrom, input.answeredTo);
-    const requestedLimit = input.limit ?? 10;
-    const limit = Math.min(LIMIT_CAP, requestedLimit);
-    const capped = requestedLimit > LIMIT_CAP;
+    validateDateRange(input.correctedFrom, input.correctedTo);
+    const { limit, requestedLimit } = resolveLimit(
+      input.limit ?? 10,
+      LIMIT_CAP,
+      'ukparl_search_questions',
+      ctx,
+    );
+    const capped = requestedLimit !== undefined;
     const applied = AppliedSchema.parse({
       mode,
       source: 'questions',

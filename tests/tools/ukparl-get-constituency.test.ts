@@ -4,7 +4,8 @@
  */
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlGetConstituency } from '@/mcp-server/tools/definitions/ukparl-get-constituency.tool.js';
 import { disposeConstituencies } from '@/services/constituencies/constituencies-service.js';
 import { digest, encodeCursor } from '@/services/parliament-http/parliament-cursors.js';
@@ -141,6 +142,8 @@ async function retrieve(input: Input, first: Result): Promise<unknown> {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  resetServerConfig();
   disposeConstituencies();
   disposeParliamentHttp();
 });
@@ -347,13 +350,14 @@ describe('ukparl_get_constituency search', () => {
     }
   });
 
-  it('clamps limit 50 to 20 with a notice on both surfaces', async () => {
+  it('clamps limit 50 to 20 with requestedLimit and a notice on both surfaces', async () => {
     const requests = installConstituencies(searchPages(650, 20, [0]));
     const result = await run({ limit: 50 });
     const value = structured(result);
     expect(requests[0]!.searchParams.get('take')).toBe('20');
     expect(value).toMatchObject({
       applied: { limit: 20 },
+      requestedLimit: 50,
       page: { returned: 20, hasMore: true, total: 650 },
       shown: 20,
       cap: 20,
@@ -361,7 +365,31 @@ describe('ukparl_get_constituency search', () => {
     });
     expect(value.notice).toContain('Requested limit 50 is capped at 20.');
     expect(text(result)).toContain('Requested limit 50 is capped at 20.');
-    expect(value).not.toHaveProperty('requestedLimit');
+    const uncapped = structured(await run({ limit: 20 }));
+    expect(uncapped).not.toHaveProperty('requestedLimit');
+  });
+
+  it('rejects over-cap limit before I/O when UKPARL_CLAMP_LIMITS=false while keeping mode conflicts first', async () => {
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const requests = installConstituencies();
+    for (const [input, cap] of [
+      [{ limit: 21 }, '20'],
+      [{ mode: 'representations' as const, constituencyId: '3308', limit: 21 }, '20'],
+      [{ mode: 'search' as const, area: 'Scotland', limit: 651 }, '650'],
+    ] as const) {
+      const result = await run(input);
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        error: { code: JsonRpcErrorCode.InvalidParams, message: expect.stringContaining(cap) },
+      });
+    }
+    failure(
+      await run({ mode: 'detail', constituencyId: '3308', limit: 50 }),
+      'invalid_mode_arguments',
+      JsonRpcErrorCode.InvalidParams,
+    );
+    expect(requests).toEqual([]);
   });
 
   it('walks all 650 current seats by cursor without gaps, then answers one past the end as empty', async () => {
@@ -772,6 +800,7 @@ describe('ukparl_get_constituency area search', () => {
       page: { returned: 543, hasMore: false, total: 543 },
       source: { url: `${ORIGIN}/api/Location/Browse/Country/England` },
       applied: { limit: 650 },
+      requestedLimit: 651,
       shown: 543,
       cap: 650,
     });

@@ -5,6 +5,7 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetServerConfig } from '@/config/server-config.js';
 import { ukparlLookupReference } from '@/mcp-server/tools/definitions/ukparl-lookup-reference.tool.js';
 import { disposeBillsService, initBillsService } from '@/services/bills/bills-service.js';
 import { disposeCommittees, initCommittees } from '@/services/committees/committees-service.js';
@@ -21,7 +22,12 @@ import {
   initParliamentHttp,
 } from '@/services/parliament-http/parliament-http-service.js';
 import { LICENCE_NOTICE, LICENCE_URL } from '@/services/parliament-http/parliament-models.js';
-import { categoriesPage, register } from '../services/interests/interests-fixtures.js';
+import {
+  categoriesPage,
+  register,
+  registersPage,
+  registerWithLinks,
+} from '../services/interests/interests-fixtures.js';
 import { renderedPayload, text } from './rendered-payload.js';
 
 function installReference(route: (url: URL) => unknown | Response) {
@@ -46,6 +52,8 @@ afterEach(() => {
   disposeInterests();
   disposeMembers();
   disposeParliamentHttp();
+  vi.unstubAllEnvs();
+  resetServerConfig();
   vi.useRealTimers();
 });
 
@@ -108,6 +116,82 @@ describe('ukparl_lookup_reference register editions', () => {
     });
     expect(renderedPayload(text(next))).toEqual(next.structuredContent);
     expect(requests.map((url) => url.pathname)).toEqual(['/api/v1/Registers', '/api/v1/Registers']);
+  });
+
+  it('surfaces non-self register edition links on both MCP surfaces with clickable HTTPS links', async () => {
+    installReference(() =>
+      registersPage(
+        [
+          registerWithLinks(832, '2026-12-07', true),
+          registerWithLinks(729, '2024-08-04', false),
+          { id: 600, publishedDate: '2024-04-01', type: 'Commons', links: null },
+          register(511, '2024-03-18'),
+        ],
+        4,
+      ),
+    );
+    const result = await runToolContract(ukparlLookupReference, { topic: 'registers', limit: 10 });
+    expect(result.isError).not.toBe(true);
+    const parsed = ukparlLookupReference.output.parse(result.structuredContent);
+    expect(parsed.items).toEqual([
+      {
+        id: '832',
+        publishedDate: '2026-12-07',
+        type: 'Commons',
+        links: [
+          {
+            rel: 'csv',
+            href: 'https://interests-api.parliament.uk/api/v1/Interests/csv?registerId=832',
+            method: 'GET',
+          },
+          {
+            rel: 'registerDocument',
+            href: 'https://interests-api.parliament.uk/api/v1/Registers/832/document',
+            method: 'GET',
+          },
+          {
+            rel: 'registerUpdatesDocument',
+            href: 'https://interests-api.parliament.uk/api/v1/Registers/832/document?type=Updated',
+            method: 'GET',
+          },
+        ],
+      },
+      {
+        id: '729',
+        publishedDate: '2024-08-04',
+        type: 'Commons',
+        links: [
+          {
+            rel: 'csv',
+            href: 'https://interests-api.parliament.uk/api/v1/Interests/csv?registerId=729',
+            method: 'GET',
+          },
+          {
+            rel: 'registerDocument',
+            href: 'https://interests-api.parliament.uk/api/v1/Registers/729/document',
+            method: 'GET',
+          },
+        ],
+      },
+      { id: '600', publishedDate: '2024-04-01', type: 'Commons', links: null },
+      { id: '511', publishedDate: '2024-03-18', type: 'Commons' },
+    ]);
+    expect(parsed.items![3]).not.toHaveProperty('links');
+    const contentText = text(result);
+    expect(renderedPayload(contentText)).toEqual(result.structuredContent);
+    expect(contentText).toContain(
+      '[Open source link](<https://interests-api.parliament.uk/api/v1/Interests/csv?registerId=832>)',
+    );
+    expect(contentText).toContain(
+      '[Open source link](<https://interests-api.parliament.uk/api/v1/Registers/832/document>)',
+    );
+    expect(contentText).toContain(
+      '[Open source link](<https://interests-api.parliament.uk/api/v1/Registers/832/document?type=Updated>)',
+    );
+    expect(contentText).toContain(
+      '[Open source link](<https://interests-api.parliament.uk/api/v1/Registers/729/document>)',
+    );
+    expect(contentText).not.toContain('/api/v1/Registers/832"');
   });
 });
 
@@ -361,6 +445,61 @@ describe('ukparl_lookup_reference static guides', () => {
     });
     expect(text(result)).toContain('1001');
     expect(text(result)).toContain('20 reference rows');
+  });
+
+  it('rejects over-cap limit pre-I/O when UKPARL_CLAMP_LIMITS=false and accepts at cap', async () => {
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const requests = installReference(() => [{ id: 1, name: 'Department A' }]);
+
+    const staticRejected = await runToolContract(ukparlLookupReference, {
+      topic: 'coverage',
+      limit: 21,
+    });
+    expect(staticRejected.isError).toBe(true);
+    expect(staticRejected.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+
+    const liveRejected = await runToolContract(ukparlLookupReference, {
+      topic: 'departments',
+      limit: 21,
+    });
+    expect(liveRejected.isError).toBe(true);
+    expect(liveRejected.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams },
+    });
+    expect(requests).toHaveLength(0);
+
+    const atCap = await runToolContract(ukparlLookupReference, {
+      topic: 'departments',
+      limit: 20,
+    });
+    expect(atCap.isError).not.toBe(true);
+    expect(atCap.structuredContent).toMatchObject({ applied: { limit: 20 } });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('rejects a cursor carrying interests edition metadata on non-interests topics', async () => {
+    const requests = installReference(() => [{ id: 1, name: 'Department A' }]);
+    const editionCursor = encodeCursor({
+      v: 1,
+      source: 'official_reference_api',
+      selector: 'departments',
+      filters: digest({ topic: 'departments', house: undefined, nameContains: undefined }),
+      offset: 1,
+      nativePageSize: 10,
+      edition: { id: '832', publishedDate: '2026-12-07' },
+    });
+    const rejected = await runToolContract(ukparlLookupReference, {
+      topic: 'departments',
+      cursor: editionCursor,
+    });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: { data: { reason: 'invalid_cursor' } },
+    });
+    expect(requests).toHaveLength(0);
   });
 });
 

@@ -9,7 +9,7 @@ import {
   BillSectionSchema,
   GetBillOutputSchema,
 } from '@/services/bills/bills-schemas.js';
-import { getBillsService } from '@/services/bills/bills-service.js';
+import { getBillsService, validateGetBillInput } from '@/services/bills/bills-service.js';
 import {
   deliverPayload,
   enrichmentField,
@@ -19,10 +19,12 @@ import { getParliamentHttp } from '@/services/parliament-http/parliament-http-se
 import {
   IdSchema,
   LICENCE_NOTICE,
+  limitInputSchema,
   optionalText,
+  resolveLimit,
 } from '@/services/parliament-http/parliament-models.js';
 
-const LIMIT_CAP = 100;
+const LIMIT_CAP = 800;
 
 /** Select bill metadata, complete stage/publication records, or amendment/motion summaries and details. */
 export const ukparlGetBill = tool('ukparl_get_bill', {
@@ -48,14 +50,9 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
     ),
     memberId: optionalText(IdSchema).describe('Sponsoring member ID; amendments collection only.'),
     cursor: optionalText(z.string().min(1)).describe('Collection continuation; collections only.'),
-    limit: z
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe(
-        `Collection records; positive safe integer, default 20, cap ${LIMIT_CAP}; larger values are capped with a notice; collections only.`,
-      ),
+    limit: limitInputSchema({ maxCap: LIMIT_CAP }).describe(
+      `Collection records; default 20, cap ${LIMIT_CAP}; larger values clamp unless UKPARL_CLAMP_LIMITS=false; collections only.`,
+    ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Lossless same-selection content continuation.',
     ),
@@ -251,10 +248,15 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
     },
   ],
   async handler(input, ctx) {
-    using call = getParliamentHttp().beginCall(ctx);
+    validateGetBillInput(input);
     const collection = ['stages', 'publications', 'amendments', 'motions'].includes(input.section);
-    const limit = Math.min(input.limit ?? 20, LIMIT_CAP);
-    const capped = collection && (input.limit ?? 20) > limit;
+    const resolved = collection
+      ? resolveLimit(input.limit ?? 20, LIMIT_CAP, 'ukparl_get_bill', ctx)
+      : undefined;
+    const limit = resolved?.limit ?? 20;
+    const requestedLimit = resolved?.requestedLimit;
+    const capped = requestedLimit !== undefined;
+    using call = getParliamentHttp().beginCall(ctx);
     const applied = {
       billId: input.billId,
       section: input.section,
@@ -276,7 +278,7 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
       : result.payload.items?.length === 0
         ? ` The source returned no items for ukparl_get_bill section=${input.section} with these parent identifiers.`
         : '';
-    const notice = `${LICENCE_NOTICE}${capped ? ` Requested limit ${input.limit} is capped at ${limit}.` : ''}${emptyNotice}`;
+    const notice = `${LICENCE_NOTICE}${capped ? ` Requested limit ${requestedLimit} is capped at ${limit}.` : ''}${emptyNotice}`;
     return deliverPayload(result.payload, {
       tool: 'ukparl_get_bill',
       selection: { ...applied, cursor: input.cursor },
@@ -295,7 +297,7 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
         applied,
         notice,
         ...(selected.page?.total !== undefined ? { totalCount: selected.page.total } : {}),
-        ...(capped ? { requestedLimit: input.limit } : {}),
+        ...(capped ? { requestedLimit } : {}),
         ...(selected.page?.hasMore
           ? { truncated: true, shown: selected.page.returned, cap: LIMIT_CAP }
           : {}),

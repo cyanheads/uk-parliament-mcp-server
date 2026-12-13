@@ -20,9 +20,10 @@ import {
   HouseSchema,
   IdSchema,
   LICENCE_NOTICE,
-  LimitSchema,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   SourceSchema,
 } from '@/services/parliament-http/parliament-models.js';
 
@@ -67,11 +68,15 @@ const HitSchema = MemberSchema.extend({
   detailLevel: z
     .literal('summary')
     .describe('Search metadata without optional biographies or histories.'),
+  asOfMembership: z
+    .enum(['confirmed', 'unconfirmed'])
+    .optional()
+    .describe('asOf only: confirmed when house is populated, else unconfirmed candidate.'),
 }).describe('Complete member search summary.');
 
 /** Search Members API metadata; historical requests reject filters their source cannot apply. */
 export const ukparlSearchMembers = tool('ukparl_search_members', {
-  description: `Find MPs and peers by name, location or constituency, party, House, and current or historical membership. currentOnly=false includes current and former members. ${LATEST_SEAT} asOf selects historical membership and accepts name only, without House, party or location filters. Search results preserve latest profile fields; retrieve sections with ukparl_get_member. Follow opaque cursors with unchanged filters and use contentCursor for oversized records.`,
+  description: `Find MPs and peers by name, location or constituency, party, House, and current or historical membership. currentOnly=false includes current and former members. ${LATEST_SEAT} asOf queries historical candidates by name only (no House, party or location filters); totals count candidates and asOfMembership flags unconfirmed rows. Search results preserve latest profile fields; retrieve sections with ukparl_get_member. Follow opaque cursors with unchanged filters and use contentCursor for oversized records.`,
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     name: optionalText(z.string().trim().min(1)).describe(
@@ -91,13 +96,13 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
         'True restricts to current members; false includes former and current, but constituency still matches latest seats only.',
       ),
     asOf: optionalText(DateSchema).describe(
-      'Historical membership on YYYY-MM-DD; only name and pagination may accompany it.',
+      'Historical date YYYY-MM-DD (name and pagination only); totals count candidates.',
     ),
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque collection cursor for the same filters.',
     ),
-    limit: LimitSchema.describe(
-      'Requested whole members; default 10, cap 20; safe over-cap integers are clamped.',
+    limit: limitInputSchema({ defaultLimit: 10, maxCap: LIMIT_CAP }).describe(
+      'Requested whole members; default 10, cap 20.',
     ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Same-selection lossless content continuation.',
@@ -295,28 +300,6 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
     },
   ],
   async handler(input, ctx) {
-    const limit = Math.min(LIMIT_CAP, input.limit);
-    const capped = input.limit > LIMIT_CAP;
-    const mode = input.asOf ? ('historical' as const) : ('search' as const);
-    const query = {
-      name: input.name,
-      constituency: input.constituency,
-      partyId: input.partyId,
-      house: input.house,
-      currentOnly: input.currentOnly,
-      asOf: input.asOf,
-    };
-    const applied = { mode, source: 'members' as const, limit, filters: '/query' as const };
-    const scope = input.asOf
-      ? 'Historical membership search; latestParty, latestHouseMembership and names are as they stood on asOf, not current values, and may be null.'
-      : `No implicit membership-date restriction; currentOnly=false includes current and former members.${input.constituency ? ` ${LATEST_SEAT}` : ''}`;
-    const notice = `${LICENCE_NOTICE} ${scope}${capped ? ` Requested limit ${input.limit} is capped at ${LIMIT_CAP}.` : ''}`;
-    const enrichment = {
-      applied,
-      notice,
-      ...(capped ? { requestedLimit: input.limit } : {}),
-    };
-    ctx.enrich(enrichment);
     if (input.asOf) {
       const conflicts: string[] = (['constituency', 'partyId', 'house'] as const).filter(
         (field) => input[field],
@@ -328,6 +311,32 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
           `asOf cannot be combined with ${conflicts.join(', ')}; remove the conflicting filter or asOf.`,
         );
     }
+    const { limit, requestedLimit } = resolveLimit(
+      input.limit,
+      LIMIT_CAP,
+      'ukparl_search_members',
+      ctx,
+    );
+    const mode = input.asOf ? ('historical' as const) : ('search' as const);
+    const query = {
+      name: input.name,
+      constituency: input.constituency,
+      partyId: input.partyId,
+      house: input.house,
+      currentOnly: input.currentOnly,
+      asOf: input.asOf,
+    };
+    const applied = { mode, source: 'members' as const, limit, filters: '/query' as const };
+    const scope = input.asOf
+      ? 'Historical membership search; latestParty, latestHouseMembership and names are as they stood on asOf, not current values, and may be null. totalCount and page.total count candidate name matches.'
+      : `No implicit membership-date restriction; currentOnly=false includes current and former members.${input.constituency ? ` ${LATEST_SEAT}` : ''}`;
+    const notice = `${LICENCE_NOTICE} ${scope}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${LIMIT_CAP}.` : ''}`;
+    const enrichment = {
+      applied,
+      notice,
+      ...(requestedLimit !== undefined ? { requestedLimit } : {}),
+    };
+    ctx.enrich(enrichment);
     const cursor = readCollectionCursor(input.cursor, {
       source: 'members',
       selector: mode,
@@ -347,6 +356,14 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
         memberId: String(item.value.id),
         links: item.links,
         detailLevel: 'summary' as const,
+        ...(mode === 'historical'
+          ? {
+              asOfMembership:
+                item.value.latestHouseMembership?.house != null
+                  ? ('confirmed' as const)
+                  : ('unconfirmed' as const),
+            }
+          : {}),
       };
     });
     if (items.length === 0 && cursor.offset < result.data.totalResults)
@@ -372,13 +389,21 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
       selection: { query, limit, cursor: input.cursor },
       contentCursor: input.contentCursor,
       collection,
-      enrichmentFor: (selected) => ({
-        ...enrichment,
-        truncated: selected.page.hasMore,
-        shown: selected.page.returned,
-        cap: LIMIT_CAP,
-        notice: `${notice}${selected.page.returned === 0 ? ' No members matched; broaden the name or reduce filters in ukparl_search_members.' : ''}`,
-      }),
+      enrichmentFor: (selected) => {
+        const hasUnconfirmed =
+          mode === 'historical' &&
+          selected.items.some((row) => row.asOfMembership === 'unconfirmed');
+        const unconfirmedNotice = hasUnconfirmed
+          ? ' Rows with asOfMembership=unconfirmed lacked a House on asOf and may not have been sitting; verify with ukparl_get_member section=roles category=houseMemberships.'
+          : '';
+        return {
+          ...enrichment,
+          truncated: selected.page.hasMore,
+          shown: selected.page.returned,
+          cap: LIMIT_CAP,
+          notice: `${notice}${unconfirmedNotice}${selected.page.returned === 0 ? ' No members matched; broaden the name or reduce filters in ukparl_search_members.' : ''}`,
+        };
+      },
       applyEnrichment: (values) => ctx.enrich(values),
       retained: (selected) => ({ source: selected.source, page: selected.page }),
     });

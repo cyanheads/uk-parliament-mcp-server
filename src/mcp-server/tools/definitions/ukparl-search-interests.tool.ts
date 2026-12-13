@@ -19,9 +19,10 @@ import {
   DateShapeSchema,
   IdSchema,
   LICENCE_NOTICE,
-  LimitSchema,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   SourceSchema,
   validateDateRange,
 } from '@/services/parliament-http/parliament-models.js';
@@ -36,6 +37,13 @@ const FiltersSchema = z.object({
   registeredTo: z.string().optional().describe('Inclusive end YYYY-MM-DD registration date.'),
   publishedFrom: z.string().optional().describe('Inclusive start YYYY-MM-DD publication date.'),
   publishedTo: z.string().optional().describe('Inclusive end YYYY-MM-DD publication date.'),
+  updatedFrom: z.string().optional().describe('Start update date.'),
+  updatedTo: z.string().optional().describe('End update date.'),
+});
+
+const RegisterSchema = z.object({
+  id: z.string().describe('Edition ID.'),
+  publishedDate: z.string().describe('Edition publication date.'),
 });
 
 const AppliedSchema = z.object({
@@ -44,7 +52,8 @@ const AppliedSchema = z.object({
   snapshot: z
     .enum(['latest_published_register', 'register_edition'])
     .describe('Default latest Commons snapshot or explicitly selected edition.'),
-  registerId: z.string().optional().describe('Explicit Commons register edition ID.'),
+  registerId: z.string().describe('Edition ID queried.'),
+  registerPublishedDate: z.string().describe('Edition publication date.'),
   limit: z.number().int().describe('Effective maximum whole interest records.'),
   filters: z
     .literal('/filters')
@@ -57,6 +66,7 @@ const AppliedSchema = z.object({
 const OutputSchema = z.object({
   ...DeliveryShape,
   filters: FiltersSchema.optional().describe('Complete normalized selection filters.'),
+  register: RegisterSchema.optional().describe('Edition queried.'),
   items: z
     .array(InterestRecordSchema)
     .optional()
@@ -75,7 +85,7 @@ const EMPTY_GUIDANCE =
 export const ukparlSearchInterests = tool('ukparl_search_interests', {
   title: 'Search registered interests',
   description:
-    'Search House of Commons Register of Members Financial Interests across MPs by category, member, registration date or publication date. Covers House of Commons only (Lords interests remain in ukparl_get_member with section=interests and house=lords). Uses the latest published register snapshot (expired entries removed from the current register do not appear) unless registerId selects an edition. Resolve categoryId via ukparl_lookup_reference topic=interest_categories, registerId via topic=registers and memberId via ukparl_search_members. No donor-name filter exists upstream; inspect returned summary and fields. Returned records match the singular interest endpoint identically (detailLevel=complete); child employment payments (categories 1 and 2) appear as top-level items carrying parentInterestId. Date bounds are inclusive YYYY-MM-DD calendar dates with no implicit window. Follow opaque collection cursors with unchanged filters; use contentCursor for lossless oversized records.',
+    'Search House of Commons Register of Members Financial Interests across MPs by category, member, registration, publication or update date. Covers House of Commons only (Lords interests remain in ukparl_get_member with section=interests and house=lords). Resolves and pins the latest published edition (expired entries removed from the current register do not appear) unless registerId selects an edition. Resolve categoryId via ukparl_lookup_reference topic=interest_categories, registerId via topic=registers and memberId via ukparl_search_members. No donor-name filter exists upstream; inspect returned summary and fields. Returned records match the singular interest endpoint identically (detailLevel=complete); child employment payments (categories 1 and 2) appear as top-level items carrying parentInterestId. Date bounds are inclusive YYYY-MM-DD calendar dates with no implicit window. Follow opaque collection cursors with unchanged filters; use contentCursor for lossless oversized records.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     categoryId: optionalText(IdSchema).describe(
@@ -97,11 +107,13 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
     publishedTo: optionalText(DateShapeSchema).describe(
       'Inclusive end YYYY-MM-DD publication date.',
     ),
+    updatedFrom: optionalText(DateShapeSchema).describe('Start update YYYY-MM-DD.'),
+    updatedTo: optionalText(DateShapeSchema).describe('End update YYYY-MM-DD.'),
     cursor: optionalText(z.string().min(1)).describe(
       'Opaque collection continuation; repeat unchanged filters.',
     ),
-    limit: LimitSchema.describe(
-      `Requested interests; positive safe integer, default 10, cap ${LIMIT_CAP}; larger values are capped with a notice.`,
+    limit: limitInputSchema({ defaultLimit: 10, maxCap: LIMIT_CAP }).describe(
+      `Requested interests; default 10, cap ${LIMIT_CAP}.`,
     ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Opaque lossless content continuation for this same selection.',
@@ -143,9 +155,9 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
       reason: 'invalid_date_range',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'Registration or publication calendar dates are invalid or reversed.',
+      when: 'Registration, publication or update calendar dates are invalid or reversed.',
       recovery:
-        'Repeat ukparl_search_interests with valid ordered YYYY-MM-DD calendar dates for registeredFrom/registeredTo and publishedFrom/publishedTo.',
+        'Repeat ukparl_search_interests with valid ordered YYYY-MM-DD calendar dates for registeredFrom/To, publishedFrom/To or updatedFrom/To.',
     },
     {
       reason: 'invalid_cursor',
@@ -229,7 +241,7 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
       reason: 'http_route_missing',
       code: JsonRpcErrorCode.ServiceUnavailable,
       thrownBy: 'service',
-      when: 'The official API returned HTTP 404 for the interests list route.',
+      when: 'The official API returned HTTP 404 for the interests or registers list route.',
       recovery:
         'Repeat ukparl_search_interests later with the same selection; report the missing official API route if HTTP 404 persists.',
       retryable: false,
@@ -295,6 +307,7 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
   async handler(input, ctx) {
     validateDateRange(input.registeredFrom, input.registeredTo);
     validateDateRange(input.publishedFrom, input.publishedTo);
+    validateDateRange(input.updatedFrom, input.updatedTo);
     const filters = FiltersSchema.parse({
       ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
       ...(input.memberId !== undefined ? { memberId: input.memberId } : {}),
@@ -303,38 +316,58 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
       ...(input.registeredTo !== undefined ? { registeredTo: input.registeredTo } : {}),
       ...(input.publishedFrom !== undefined ? { publishedFrom: input.publishedFrom } : {}),
       ...(input.publishedTo !== undefined ? { publishedTo: input.publishedTo } : {}),
+      ...(input.updatedFrom !== undefined ? { updatedFrom: input.updatedFrom } : {}),
+      ...(input.updatedTo !== undefined ? { updatedTo: input.updatedTo } : {}),
     });
-    const limit = Math.min(LIMIT_CAP, input.limit);
-    const capped = input.limit > LIMIT_CAP;
+    const { limit, requestedLimit } = resolveLimit(
+      input.limit,
+      LIMIT_CAP,
+      'ukparl_search_interests',
+      ctx,
+    );
     const cursor = readCollectionCursor(input.cursor, {
       source: 'interests',
       selector: 'search',
       filters,
       nativePageSize: limit,
+      requireEdition: true,
+      ...(input.registerId !== undefined ? { editionId: input.registerId } : {}),
     });
+    const selection = { filters, limit, cursor: input.cursor };
+    using call = getParliamentHttp().beginCall(ctx);
+    const response = await getInterestsService().search(
+      call,
+      filters,
+      cursor.offset,
+      limit,
+      cursor.edition,
+    );
+    const pinnedCursor = { ...cursor, edition: response.register };
     const applied = AppliedSchema.parse({
       source: 'interests',
       house: 'commons',
       snapshot: input.registerId === undefined ? 'latest_published_register' : 'register_edition',
-      ...(input.registerId !== undefined ? { registerId: input.registerId } : {}),
+      registerId: response.register.id,
+      registerPublishedDate: response.register.publishedDate,
       limit,
       filters: '/filters',
       dateSemantics: 'inclusive calendar dates; no implicit date window',
     });
     const snapshotNotice =
       input.registerId === undefined
-        ? 'Queries the latest published register snapshot unless registerId selects an edition; expired entries removed from the current register do not appear.'
-        : `Queries Commons register edition ${input.registerId}.`;
-    const baseNotice = `${LICENCE_NOTICE} ${SCOPE_NOTICE} ${snapshotNotice}${capped ? ` Requested limit ${input.limit} is capped at ${LIMIT_CAP}.` : ''}`;
-    const enrichment = { applied, ...(capped ? { requestedLimit: input.limit } : {}) };
-    const selection = { filters, limit, cursor: input.cursor };
-    using call = getParliamentHttp().beginCall(ctx);
-    const response = await getInterestsService().search(call, filters, cursor.offset, limit);
+        ? `Queries Commons register edition ${response.register.id} (${response.register.publishedDate}, latest published register snapshot; expired entries removed from the current register do not appear).`
+        : `Queries Commons register edition ${response.register.id} (${response.register.publishedDate}).`;
+    const baseNotice = `${LICENCE_NOTICE} ${SCOPE_NOTICE} ${snapshotNotice}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${LIMIT_CAP}.` : ''}`;
+    const enrichment = {
+      applied,
+      ...(requestedLimit !== undefined ? { requestedLimit } : {}),
+    };
     const collection = collectionOf(response.items, (shown) => ({
       filters,
+      register: response.register,
       source: response.source,
       items: shown,
-      page: pageFor(cursor, shown.length, response.totalResults),
+      page: pageFor(pinnedCursor, shown.length, response.totalResults),
       ...(response.items.length === 0 ? { guidance: EMPTY_GUIDANCE } : {}),
     }));
     return deliverPayload(collection.repage(response.items), {

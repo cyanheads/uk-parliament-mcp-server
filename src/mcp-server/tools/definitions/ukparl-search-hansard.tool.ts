@@ -6,6 +6,7 @@ import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import {
   HANSARD_COVERAGE,
+  HansardContributionKindSchema,
   HansardCoverageSchema,
   HansardItemSchema,
   HansardSectionOrderSchema,
@@ -24,8 +25,10 @@ import {
   HouseSchema,
   IdSchema,
   LICENCE_NOTICE,
+  limitInputSchema,
   optionalText,
   PageSchema,
+  resolveLimit,
   SourceSchema,
   validateDateRange,
 } from '@/services/parliament-http/parliament-models.js';
@@ -36,11 +39,14 @@ const LIMIT_CAP = 100;
 export const ukparlSearchHansard = tool('ukparl_search_hansard', {
   title: 'Search spoken Hansard',
   description:
-    'Search spoken Westminster Hansard contributions by topic, member, House, date or numeric debateSectionId. Results run newest sitting first; sortOrder=SittingDateAsc starts from the oldest sitting. Returns full source contribution text where supplied, including HTML; previews are labelled summaries. Repeat with a returned debateSectionId to read that section (pass sectionOrder=speaking without query for chronological speaking order), which does not establish an entire debate transcript. Historical completeness is not guaranteed, including the 2004–2006 website warning despite some API records. Use ukparl_lookup_reference topic=coverage for archive guidance. Follow collection cursors unchanged and contentCursor for lossless oversized contributions; retry timeouts with shorter date windows.',
+    'Search spoken Westminster Hansard contributions or published corrections (contributionKind=corrections; query directly when needed, as Spoken correctionsResultCount can be 0 on topic queries) by topic, member, House, date or numeric debateSectionId. Results run newest sitting first; sortOrder=SittingDateAsc starts from the oldest sitting. Returns full source text where supplied, including HTML; previews are labelled summaries. Repeat with debateSectionId to read that section (sectionOrder=speaking without query gives ascending order), which is not a full debate transcript. Historical completeness is not guaranteed (2004–2006 website warning despite some API records); see ukparl_lookup_reference topic=coverage. Follow cursors unchanged and contentCursor for oversized text; retry timeouts with shorter date windows.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
+    contributionKind: HansardContributionKindSchema.default('spoken').describe(
+      'spoken (default) or corrections (published corrections).',
+    ),
     query: optionalText(z.string().trim().min(1)).describe(
-      'Spoken contribution search text; no date range is inferred.',
+      'Contribution search text; no date range is inferred.',
     ),
     memberId: optionalText(IdSchema).describe(
       'Members API identifier discovered with ukparl_search_members.',
@@ -63,17 +69,11 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
     sortOrder: optionalText(HansardSortOrderSchema).describe(
       'Sitting-date order: SittingDateDesc (newest first, the source default) or SittingDateAsc (oldest first). Contributions within one sitting keep source order unless sectionOrder=speaking.',
     ),
-    limit: z
-      .number()
-      .int()
-      .positive()
-      .max(Number.MAX_SAFE_INTEGER)
-      .default(5)
-      .describe(
-        `Requested whole contributions; default 5, cap ${LIMIT_CAP}; larger safe integers are capped with a notice.`,
-      ),
+    limit: limitInputSchema({ defaultLimit: 5, maxCap: LIMIT_CAP }).describe(
+      `Whole contributions; default 5, cap ${LIMIT_CAP}.`,
+    ),
     cursor: optionalText(z.string().min(1)).describe(
-      'Opaque collection continuation; repeat the same filters, sortOrder and sectionOrder. It resumes at its offset under any limit.',
+      'Opaque collection continuation; repeat the same contributionKind, filters, sortOrder and sectionOrder. It resumes at its offset under any limit.',
     ),
     contentCursor: optionalText(z.string().min(1)).describe(
       'Opaque lossless content continuation; preserve original selection and collection cursor.',
@@ -122,6 +122,7 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
   enrichment: {
     applied: z
       .object({
+        contributionKind: HansardContributionKindSchema.describe('Applied contribution kind.'),
         queryLocation: z
           .literal('/query')
           .optional()
@@ -346,8 +347,13 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
   ],
   async handler(input, ctx) {
     validateDateRange(input.startDate, input.endDate);
-    // Spoken search answers take=100 but fails above it, so the cap is also the upstream maximum.
-    const limit = Math.min(input.limit, LIMIT_CAP);
+    // Spoken and Corrections searches answer take=100 but fail above it, so the cap is also the upstream maximum.
+    const { limit, requestedLimit } = resolveLimit(
+      input.limit,
+      LIMIT_CAP,
+      'ukparl_search_hansard',
+      ctx,
+    );
     const { cursor: _cursor, contentCursor: _contentCursor, limit: _limit, ...filters } = input;
     using call = getParliamentHttp().beginCall(ctx);
     const result = await getHansardService().search(
@@ -380,16 +386,20 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
           : {}),
         page: selected.page,
       }),
-      enrichmentFor: (selected) => ({
-        applied,
-        coverage: HANSARD_COVERAGE,
-        notice: `${LICENCE_NOTICE} Historical completeness is not guaranteed. The Parliament website warns of missing 2004–2006 content; some API records exist, which does not resolve that warning. The archive starts on 1803-11-22; the API minimum date is unknown. No legacy archive fallback is performed.${input.limit > limit ? ` Requested limit ${input.limit} is capped at ${limit}.` : ''}${selected.items.some((item) => item.detailLevel === 'summary') ? ' Some results lack ContributionTextFull and are labelled summaries; inspect their official contribution links.' : ''}${empty ? ' No matches. Repeat ukparl_search_hansard with a broader query or fewer named filters.' : ''}${empty && (input.startDate || input.endDate) ? ' Repeat ukparl_search_hansard with a wider date range.' : ''}${empty ? ' Call ukparl_lookup_reference with topic=coverage; an empty result does not establish that Parliament did not debate the topic.' : ''}`,
-        totalCount: selected.page.total,
-        ...(input.limit > limit ? { requestedLimit: input.limit } : {}),
-        ...(selected.page.hasMore
-          ? { truncated: true, shown: selected.page.returned, cap: LIMIT_CAP }
-          : {}),
-      }),
+      enrichmentFor: (selected) => {
+        const hasCorrections =
+          input.contributionKind === 'spoken' && (selected.correctionsResultCount ?? 0) > 0;
+        return {
+          applied,
+          coverage: HANSARD_COVERAGE,
+          notice: `${LICENCE_NOTICE} Historical completeness is not guaranteed. The Parliament website warns of missing 2004–2006 content; some API records exist, which does not resolve that warning. The archive starts on 1803-11-22; the API minimum date is unknown. No legacy archive fallback is performed.${hasCorrections ? ` Published corrections exist for this search (${selected.correctionsResultCount}); repeat ukparl_search_hansard with contributionKind: "corrections" to retrieve them.` : ''}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${limit}.` : ''}${selected.items.some((item) => item.detailLevel === 'summary') ? ' Some results lack ContributionTextFull and are labelled summaries; inspect their official contribution links.' : ''}${empty ? ' No matches. Repeat ukparl_search_hansard with a broader query or fewer named filters.' : ''}${empty && (input.startDate || input.endDate) ? ' Repeat ukparl_search_hansard with a wider date range.' : ''}${empty ? ' Call ukparl_lookup_reference with topic=coverage; an empty result does not establish that Parliament did not debate the topic.' : ''}`,
+          totalCount: selected.page.total,
+          ...(requestedLimit !== undefined ? { requestedLimit } : {}),
+          ...(selected.page.hasMore
+            ? { truncated: true, shown: selected.page.returned, cap: LIMIT_CAP }
+            : {}),
+        };
+      },
       applyEnrichment: (values) => ctx.enrich(values),
     });
   },
