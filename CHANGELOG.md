@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.4.3](changelog/0.4.x/0.4.3.md) — 2026-12-20
+
+Fix Hansard corrections notices and empty-token queries, diacritic and typographic punctuation matching, blank optional booleans, and UKPARL_CLAMP_LIMITS=false error reasons; validate categoryId and publicationTypeIds, echo constituency selectors in applied, and adopt mcp-ts-core ^0.13.27.
+
 ## [0.4.2](changelog/0.4.x/0.4.2.md) — 2026-12-13
 
 Add Hansard corrections, written question correction-date and interest update-date filters, Commons register edition pinning, raised filter and page caps with UKPARL_CLAMP_LIMITS, and fixes for publication cursors, register links, dual-lobby votes, historical members, and voting limits.
