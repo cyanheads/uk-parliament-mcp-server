@@ -85,11 +85,20 @@ export class InterestsService {
   }
 
   /**
-   * Read the complete Commons interest categories directory.
-   * Caches only completed validated results for 1 hour so callers never share abort signals.
+   * Read the complete Commons interest categories directory, refreshing once if a requested ID is
+   * missing from a warm entry. Caches only completed validated results for 1 hour so callers never
+   * share abort signals.
    */
-  categories(call: ParliamentCall): Promise<InterestsCategoriesSet> {
-    return this.categoryCache.read('categories', call.signal, () => this.fetchCategories(call));
+  categories(
+    call: ParliamentCall,
+    requiredIds: readonly string[] = [],
+  ): Promise<InterestsCategoriesSet> {
+    return this.categoryCache.read(
+      'categories',
+      call.signal,
+      () => this.fetchCategories(call),
+      ({ items }) => requiredIds.every((id) => items.some((item) => item.id === id)),
+    );
   }
 
   private async fetchCategories(call: ParliamentCall): Promise<InterestsCategoriesSet> {
@@ -203,6 +212,14 @@ export class InterestsService {
     take: number,
     pinnedEdition?: InterestsRegisterEdition,
   ): Promise<InterestsSearchPage> {
+    if (input.categoryId !== undefined) {
+      const directory = await this.categories(call, [input.categoryId]);
+      if (!directory.items.some((item) => item.id === input.categoryId))
+        throw invalidParams(
+          `categoryId ${input.categoryId} is not a Commons interest category ID; call ukparl_lookup_reference with topic=interest_categories.`,
+          { reason: 'unknown_reference_id' },
+        );
+    }
     const edition =
       pinnedEdition ??
       (input.registerId !== undefined

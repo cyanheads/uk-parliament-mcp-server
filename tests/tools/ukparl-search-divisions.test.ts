@@ -1659,4 +1659,88 @@ describe('ukparl_search_divisions', () => {
       });
     });
   });
+
+  it('folds diacritics and typographic punctuation on voters party filter and rejects lone combining marks (#68)', async () => {
+    installDivisions(() => ({
+      DivisionId: 2071,
+      Title: 'Live-shaped Sinn Féin division',
+      Ayes: [
+        { MemberId: 4416, Name: 'Paul Maskey', Party: 'Sinn Féin', MemberFrom: 'Belfast West' },
+        { MemberId: 9001, Name: 'Curly Voter', Party: "People's Party", MemberFrom: 'Seat A' },
+        { MemberId: 9002, Name: 'Hyphen Voter', Party: 'Co-operative Party', MemberFrom: 'Seat B' },
+        { MemberId: 9003, Name: 'Null Party', Party: null, MemberFrom: 'Seat C' },
+      ],
+      AyeTellers: [],
+      Noes: [],
+      NoTellers: [],
+      NoVoteRecorded: [],
+    }));
+
+    for (const party of ['Sinn Fein', 'sinn féin', '  Sinn   Fein ']) {
+      const res = output(
+        await runToolContract(ukparlSearchDivisions, {
+          house: 'commons',
+          mode: 'voters',
+          divisionId: '2071',
+          party,
+        }),
+      );
+      expect(res.voters?.map((v) => v.memberId)).toEqual(['4416']);
+    }
+
+    const curly = output(
+      await runToolContract(ukparlSearchDivisions, {
+        house: 'commons',
+        mode: 'voters',
+        divisionId: '2071',
+        party: 'People’s Party',
+      }),
+    );
+    expect(curly.voters?.map((v) => v.memberId)).toEqual(['9001']);
+
+    const enDash = output(
+      await runToolContract(ukparlSearchDivisions, {
+        house: 'commons',
+        mode: 'voters',
+        divisionId: '2071',
+        party: 'Co–operative Party',
+      }),
+    );
+    expect(enDash.voters?.map((v) => v.memberId)).toEqual(['9002']);
+
+    // Lone combining mark folds to empty string and must match 0 voters, never all voters.
+    const loneMark = output(
+      await runToolContract(ukparlSearchDivisions, {
+        house: 'commons',
+        mode: 'voters',
+        divisionId: '2071',
+        party: '\u0301',
+      }),
+    );
+    expect(loneMark.voters).toEqual([]);
+  });
+
+  it('includes data.reason limit_exceeds_cap and recovery hint under UKPARL_CLAMP_LIMITS=false (#70)', async () => {
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const requests = installDivisions(() => []);
+    for (const input of [
+      { house: 'commons', mode: 'search', limit: 401 },
+      { house: 'commons', mode: 'voters', divisionId: '42', limit: 1001 },
+    ]) {
+      const res = await runToolContract(ukparlSearchDivisions, input);
+      expect(res.isError).toBe(true);
+      expect(res.structuredContent).toMatchObject({
+        error: {
+          code: JsonRpcErrorCode.InvalidParams,
+          data: {
+            reason: 'limit_exceeds_cap',
+            recovery: { hint: expect.stringContaining('ukparl_search_divisions') },
+          },
+        },
+      });
+      expect(text(res)).toContain('Recovery:');
+    }
+    expect(requests).toEqual([]);
+  });
 });

@@ -60,7 +60,7 @@ const SelectionSchema = z.object({
     'Inclusive source division-date upper bound; search only.',
   ),
   party: optionalText(z.string().trim().min(1)).describe(
-    'Exact case-insensitive source party label; voters only, not a party ID.',
+    'Source party label (matches across case, accents, quotes and dashes); voters only, not a party ID.',
   ),
   lobby: optionalText(LobbySchema).describe(
     'Voters only: Commons aye/no/not_recorded or Lords content/not_content.',
@@ -343,6 +343,14 @@ export const ukparlSearchDivisions = tool('ukparl_search_divisions', {
       when: 'The network connection to the official API failed.',
       recovery: 'Repeat ukparl_search_divisions after a short wait with the same selection.',
       retryable: true,
+      thrownBy: 'service',
+    },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the active mode cap.',
+      recovery:
+        'Repeat ukparl_search_divisions with limit at or below the cap reported in the error, or omit limit.',
       thrownBy: 'service',
     },
   ],

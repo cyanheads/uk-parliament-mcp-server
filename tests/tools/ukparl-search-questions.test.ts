@@ -1093,9 +1093,16 @@ describe('ukparl_search_questions', () => {
     const rejected = await run({ limit: 501 });
     expect(rejected.isError).toBe(true);
     expect(rejected.structuredContent).toMatchObject({
-      error: { code: JsonRpcErrorCode.InvalidParams },
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: {
+          reason: 'limit_exceeds_cap',
+          recovery: { hint: expect.stringContaining('ukparl_search_questions') },
+        },
+      },
     });
     expect(text(rejected)).toContain('500');
+    expect(text(rejected)).toContain('Recovery:');
     expect(requests).toHaveLength(beforeStrict);
 
     const allowed = await run({ limit: 500 });
@@ -1112,5 +1119,49 @@ describe('ukparl_search_questions', () => {
     });
     expect(strictSchema.properties?.limit).toMatchObject({ maximum: 500 });
     expect(strictTool.input.parse({ mode: 'detail', questionId: '701' }).limit).toBeUndefined();
+  });
+
+  it('treats blank answered as omitted, preserves false and true/false strings, rejects other strings, and keeps JSON Schema boolean (#69)', async () => {
+    const { requests } = installQuestions((url) =>
+      url.pathname.endsWith('/701') ? item() : page([], 0),
+    );
+
+    for (const answered of ['', '   ']) {
+      const res = await run({ query: 'waiting', answered });
+      expect(res.isError).not.toBe(true);
+      expect(res.structuredContent).toMatchObject({ applied: { answerState: 'Any' } });
+      const wire = JSON.parse(JSON.stringify(res.structuredContent)) as { filters: object };
+      expect(wire.filters).not.toHaveProperty('answered');
+      expect(renderedPayload(text(res)).filters).not.toHaveProperty('answered');
+      expect(requests.at(-1)!.searchParams.get('answered')).toBe('Any');
+    }
+
+    const detailBlank = await run({ mode: 'detail', questionId: '701', answered: '' });
+    expect(detailBlank.isError).not.toBe(true);
+
+    const unanswered = await run({ query: 'waiting', answered: false });
+    expect(unanswered.isError).not.toBe(true);
+    expect(unanswered.structuredContent).toMatchObject({ applied: { answerState: 'Unanswered' } });
+    expect(requests.at(-1)!.searchParams.get('answered')).toBe('Unanswered');
+
+    const strTrue = await run({ query: 'waiting', answered: 'true' });
+    expect(strTrue.isError).not.toBe(true);
+    expect(strTrue.structuredContent).toMatchObject({ applied: { answerState: 'Answered' } });
+
+    const beforeBad = requests.length;
+    for (const bad of ['yes', 'TRUE', '1', 'maybe']) {
+      const res = await run({ query: 'waiting', answered: bad });
+      expect(res.isError).toBe(true);
+      expect(res.structuredContent).toMatchObject({
+        error: { code: JsonRpcErrorCode.InvalidParams },
+      });
+    }
+    expect(requests).toHaveLength(beforeBad);
+
+    const schema = z.toJSONSchema(ukparlSearchQuestions.input, {
+      io: 'input',
+      target: 'draft-2020-12',
+    });
+    expect(schema.properties?.answered).toMatchObject({ type: 'boolean' });
   });
 });

@@ -89,7 +89,7 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     categoryId: optionalText(IdSchema).describe(
-      'Interest category decimal ID from ukparl_lookup_reference topic=interest_categories.',
+      'Validated interest category decimal ID from ukparl_lookup_reference topic=interest_categories.',
     ),
     memberId: optionalText(IdSchema).describe('Members API decimal ID from ukparl_search_members.'),
     registerId: optionalText(IdSchema).describe(
@@ -147,9 +147,9 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
       reason: 'unknown_reference_id',
       code: JsonRpcErrorCode.InvalidParams,
       thrownBy: 'service',
-      when: 'The requested registerId is absent from the Commons register.',
+      when: 'The requested categoryId or registerId is absent from the Commons categories directory or register.',
       recovery:
-        'Call ukparl_lookup_reference with topic=registers and repeat ukparl_search_interests with a published registerId.',
+        'Call ukparl_lookup_reference with topic=interest_categories or topic=registers and repeat ukparl_search_interests with a returned ID.',
     },
     {
       reason: 'invalid_date_range',
@@ -302,6 +302,14 @@ export const ukparlSearchInterests = tool('ukparl_search_interests', {
       thrownBy: 'service',
       when: 'The Interests origin request queue is full.',
       recovery: 'Wait briefly, then repeat ukparl_search_interests with the same selection.',
+    },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the per-call cap.',
+      recovery:
+        'Repeat ukparl_search_interests with limit at or below the cap reported in the error, or omit limit.',
     },
   ],
   async handler(input, ctx) {

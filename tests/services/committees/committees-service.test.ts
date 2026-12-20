@@ -4,7 +4,7 @@
  */
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext } from '@cyanheads/mcp-ts-core/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CommitteeRecordSchema } from '@/services/committees/committee-models.js';
 import { disposeCommittees, getCommittees } from '@/services/committees/committees-service.js';
 import {
@@ -579,5 +579,64 @@ describe('Committees string join keys and publication types', () => {
       code: JsonRpcErrorCode.ServiceUnavailable,
       data: { reason: 'upstream_contract_mismatch', retryable: false },
     });
+  });
+
+  it('caches /api/PublicationType for 1 hour with cloned isolation, caller-independent aborts, and warm-miss refresh (#72)', async () => {
+    vi.useFakeTimers();
+    let count = 0;
+    const baseTypes = [
+      {
+        id: 1,
+        name: 'Report',
+        description: null,
+        governmentCanRespond: true,
+        canBeResponse: false,
+        iconKey: null,
+        pluralVersion: 'Reports',
+      },
+    ];
+    let currentTypes = baseTypes;
+    const requests = installCommittees(() => {
+      count++;
+      return currentTypes;
+    });
+
+    using call1 = getParliamentHttp().beginCall(createMockContext());
+    const first = await getCommittees().publicationTypes(call1);
+    expect(first.data).toEqual(baseTypes);
+    expect(requests).toHaveLength(1);
+
+    // Mutating returned data never corrupts the cache.
+    first.data[0]!.name = 'Mutated';
+    using call2 = getParliamentHttp().beginCall(createMockContext());
+    const second = await getCommittees().publicationTypes(call2);
+    expect(second.data[0]!.name).toBe('Report');
+    expect(requests).toHaveLength(1);
+
+    // Warm miss on requiredIds forces one refresh.
+    currentTypes = [
+      ...baseTypes,
+      {
+        id: 2,
+        name: 'Government Response',
+        description: null,
+        governmentCanRespond: false,
+        canBeResponse: true,
+        iconKey: null,
+        pluralVersion: 'Government Responses',
+      },
+    ];
+    using call3 = getParliamentHttp().beginCall(createMockContext());
+    const third = await getCommittees().publicationTypes(call3, ['2']);
+    expect(third.data).toHaveLength(2);
+    expect(count).toBe(2);
+
+    // Cache expires after 1 hour.
+    await vi.advanceTimersByTimeAsync(3_600_001);
+    using call4 = getParliamentHttp().beginCall(createMockContext());
+    await getCommittees().publicationTypes(call4);
+    expect(count).toBe(3);
+
+    vi.useRealTimers();
   });
 });

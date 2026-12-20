@@ -376,6 +376,166 @@ export function page(items: unknown[] | null, totalResults = items?.length ?? 0)
     ],
   };
 }
+/** Live-captured 16-item publication type directory from `GET /api/PublicationType`. */
+export function allPublicationTypes() {
+  return [
+    {
+      id: 5,
+      name: 'Agendas and papers',
+      description:
+        'Before each meeting, domestic committees may publish the list of matters to be discussed and supporting documents.',
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Agendas and papers',
+    },
+    {
+      id: 9,
+      name: 'Attendance statistics',
+      description: 'Statistics for the attendance at committee meetings.',
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Attendance statistics',
+    },
+    {
+      id: 3,
+      name: 'Correspondence',
+      description:
+        'Committees exchange letters with government departments and others, often to request information or follow up on recommendations.',
+      governmentCanRespond: false,
+      canBeResponse: true,
+      iconKey: null,
+      pluralVersion: 'Correspondence',
+    },
+    {
+      id: 7,
+      name: 'Declarations of interest',
+      description:
+        'Members of the House of Lords must declare relevant interests in committee work.',
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Declarations of interest',
+    },
+    {
+      id: 13,
+      name: 'Engagement document',
+      description:
+        'Documents relating to committee engagement activities, such as forums, surveys or ‘roundtable’ events with experts and stakeholders that the committee has chosen to make public.',
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: 'fas fa-comments',
+      pluralVersion: 'Engagement documents',
+    },
+    {
+      id: 10,
+      name: 'Estimate memoranda',
+      description: 'Explanatory memoranda that accompany Government Estimates.',
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Estimate memoranda',
+    },
+    {
+      id: 16,
+      name: 'European scrutiny document',
+      description:
+        "Editions of Progress of Scrutiny and Correspondence with Ministers, and chair's sifts.",
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'European scrutiny documents',
+    },
+    {
+      id: 6,
+      name: 'Formal Minutes',
+      description: 'Formal minutes produced for committee meetings.',
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Formal Minutes',
+    },
+    {
+      id: 11,
+      name: 'Gender balance statistics',
+      description: 'Statistics on gender balance ',
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Gender balance statistics',
+    },
+    {
+      id: 2,
+      name: 'Government Response',
+      description:
+        'The Government has undertaken to respond to most committee reports within two months, although there are exceptions to this rule.',
+      governmentCanRespond: false,
+      canBeResponse: true,
+      iconKey: null,
+      pluralVersion: 'Government Responses',
+    },
+    {
+      id: 4,
+      name: 'Minutes and decisions',
+      description:
+        'After each meeting, domestic committees may publish the decisions that were taken and a record of the discussion.',
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Minutes and decisions',
+    },
+    {
+      id: 14,
+      name: 'Older evidence',
+      description:
+        'Written evidence and oral evidence transcripts transferred from our archive website.',
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Older evidence',
+    },
+    {
+      id: 15,
+      name: 'Other document',
+      description: "Other documents connected to the committee's work.",
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Other documents',
+    },
+    {
+      id: 1,
+      name: 'Report',
+      description:
+        'Reports are agreed formally by a committee and published by order of the House. They are often the product of a committee inquiry.',
+      governmentCanRespond: true,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Reports',
+    },
+    {
+      id: 8,
+      name: 'Scrutiny evidence',
+      description: 'Evidence received in the course of conducting legislative scrutiny.',
+      governmentCanRespond: false,
+      canBeResponse: false,
+      iconKey: null,
+      pluralVersion: 'Scrutiny evidence',
+    },
+    {
+      id: 12,
+      name: 'Special Report',
+      description:
+        'Special Reports are agreed formally by a committee and published by order of the House. They often include a Government Response to an earlier Report by the Committee.',
+      governmentCanRespond: false,
+      canBeResponse: true,
+      iconKey: null,
+      pluralVersion: 'Special Reports',
+    },
+  ];
+}
+
 /** Only the HTTP exchange is replaced; all validation and domain code remains real. */
 export function installCommittees(route: (url: URL) => unknown | Response) {
   const requests: URL[] = [];

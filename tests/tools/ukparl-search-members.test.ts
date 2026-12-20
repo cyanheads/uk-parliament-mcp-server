@@ -2,6 +2,7 @@
  * @fileoverview Member discovery contracts across both MCP consumption paths.
  * @module tests/tools/ukparl-search-members.test
  */
+import { z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -622,15 +623,100 @@ describe('ukparl_search_members', () => {
     expect(notice).toContain('houseMemberships');
   });
 
-  it('rejects over-cap limit before I/O when UKPARL_CLAMP_LIMITS=false', async () => {
+  it('rejects over-cap limit before I/O with limit_exceeds_cap and recovery when UKPARL_CLAMP_LIMITS=false (#70)', async () => {
     vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
     resetServerConfig();
     const requests = installMembers(() => page([]));
     const result = await runToolContract(ukparlSearchMembers, { limit: 21 });
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({
-      error: { code: JsonRpcErrorCode.InvalidParams, message: expect.stringContaining('20') },
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        message: expect.stringContaining('20'),
+        data: {
+          reason: 'limit_exceeds_cap',
+          recovery: { hint: expect.stringContaining('ukparl_search_members') },
+        },
+      },
     });
+    expect(text(result)).toContain('Recovery:');
     expect(requests).toEqual([]);
+  });
+
+  it('normalizes typographic quotes and dashes on name/constituency and adds diacritics guidance only on text-filtered misses (#68)', async () => {
+    const requests = installMembers(() => page([], 0));
+
+    // Modern search normalizes curly apostrophe and en-dash in 1 request, with literal-match empty guidance.
+    const modern = await runToolContract(ukparlSearchMembers, {
+      name: 'O’Brien',
+      constituency: 'Na h–Eileanan an Iar',
+    });
+    expect(modern.isError).not.toBe(true);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.searchParams.get('Name')).toBe("O'Brien");
+    expect(requests[0]!.searchParams.get('Location')).toBe('Na h-Eileanan an Iar');
+    expect(String((modern.structuredContent as { guidance?: string }).guidance)).toContain(
+      'accents or diacritics',
+    );
+    expect(renderedPayload(text(modern))).toMatchObject({
+      query: { name: "O'Brien", constituency: 'Na h-Eileanan an Iar' },
+    });
+
+    // Historical asOf search also normalizes typographic punctuation in 1 request.
+    const hist = await runToolContract(ukparlSearchMembers, {
+      name: 'O’Brien',
+      asOf: '2020-01-01',
+    });
+    expect(hist.isError).not.toBe(true);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.searchParams.get('name')).toBe("O'Brien");
+    expect(String((hist.structuredContent as { guidance?: string }).guidance)).toContain(
+      'accents or diacritics',
+    );
+
+    // Non-text-filtered miss omits the diacritics hint.
+    const partyOnly = await runToolContract(ukparlSearchMembers, { partyId: '4' });
+    expect(partyOnly.isError).not.toBe(true);
+    expect(String((partyOnly.structuredContent as { guidance?: string }).guidance)).not.toContain(
+      'accents or diacritics',
+    );
+  });
+
+  it('treats blank currentOnly as default false, preserves true/false strings, rejects other strings, and keeps JSON Schema boolean (#69)', async () => {
+    const requests = installMembers(() => page([], 0));
+    for (const currentOnly of ['', '   ', 'false', false]) {
+      const res = await runToolContract(ukparlSearchMembers, { name: 'Starmer', currentOnly });
+      expect(res.isError).not.toBe(true);
+      expect(ukparlSearchMembers.output.parse(res.structuredContent).query?.currentOnly).toBe(
+        false,
+      );
+      expect(requests.at(-1)!.searchParams.has('IsCurrentMember')).toBe(false);
+    }
+
+    const strTrue = await runToolContract(ukparlSearchMembers, {
+      name: 'Starmer',
+      currentOnly: 'true',
+    });
+    expect(strTrue.isError).not.toBe(true);
+    expect(ukparlSearchMembers.output.parse(strTrue.structuredContent).query?.currentOnly).toBe(
+      true,
+    );
+    expect(requests.at(-1)!.searchParams.get('IsCurrentMember')).toBe('true');
+
+    const beforeBad = requests.length;
+    for (const bad of ['yes', 'TRUE', '1', 'maybe']) {
+      const res = await runToolContract(ukparlSearchMembers, { name: 'Starmer', currentOnly: bad });
+      expect(res.isError).toBe(true);
+      expect(res.structuredContent).toMatchObject({
+        error: { code: JsonRpcErrorCode.InvalidParams },
+      });
+    }
+    expect(requests).toHaveLength(beforeBad);
+
+    const schema = z.toJSONSchema(ukparlSearchMembers.input, {
+      io: 'input',
+      target: 'draft-2020-12',
+    });
+    expect(schema.properties?.currentOnly).toMatchObject({ type: 'boolean', default: false });
   });
 });

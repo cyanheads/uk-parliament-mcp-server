@@ -20,6 +20,7 @@ import {
   IdSchema,
   LICENCE_NOTICE,
   limitInputSchema,
+  optionalBoolean,
   optionalText,
   PageSchema,
   resolveLimit,
@@ -130,12 +131,9 @@ export const ukparlSearchQuestions = tool('ukparl_search_questions', {
         'Up to 51 answering-body IDs resolved through ukparl_lookup_reference; search only.',
       ),
     house: optionalText(HouseSchema).describe('Commons or Lords; search only.'),
-    answered: z
-      .boolean()
-      .optional()
-      .describe(
-        'True selects answered questions, including holding replies. False selects unanswered questions. Omit to select either state; search only.',
-      ),
+    answered: optionalBoolean().describe(
+      'True selects answered questions, including holding replies. False selects unanswered questions. Omit to select either state; search only.',
+    ),
     tabledFrom: optionalText(DateShapeSchema).describe(
       'Inclusive tabling start YYYY-MM-DD; search only.',
     ),
@@ -354,6 +352,14 @@ export const ukparlSearchQuestions = tool('ukparl_search_questions', {
       when: 'The network connection to the official API failed.',
       recovery: 'Repeat ukparl_search_questions after a short wait with the same selection.',
       retryable: true,
+    },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the per-call cap.',
+      recovery:
+        'Repeat ukparl_search_questions with limit at or below the cap reported in the error, or omit limit.',
     },
   ],
   async handler(input, ctx) {

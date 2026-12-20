@@ -30,6 +30,7 @@ import {
   IdSchema,
   LICENCE_NOTICE,
   limitInputSchema,
+  normalizeTypographicPunctuation,
   optionalText,
   PageSchema,
   resolveLimit,
@@ -83,6 +84,10 @@ const MISSING_SEAT_GUIDANCE = `No constituency has this constituencyId. Find a c
 const AppliedSchema = z.object({
   mode: ModeSchema.describe('Selected operation.'),
   source: z.literal('members').describe('Official API namespace.'),
+  query: z.string().optional().describe('Applied search query.'),
+  area: ConstituencyAreaSchema.optional().describe('Applied UK area.'),
+  constituencyId: z.string().optional().describe('Applied seat ID.'),
+  electionId: z.string().optional().describe('Applied election ID.'),
   limit: z.number().int().min(1).max(AREA_LIMIT).optional().describe('Effective page size.'),
 });
 const PayloadShape = {
@@ -130,7 +135,7 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
     mode: ModeSchema.default('search').describe(
       'Operation; every mode but search requires constituencyId.',
     ),
-    query: optionalText(z.string().min(1)).describe(
+    query: optionalText(z.string().trim().min(1)).describe(
       'Search only, exclusive with area: part of a current seat name, or a postcode; omit both to list all.',
     ),
     area: optionalText(ConstituencyAreaSchema).describe(
@@ -322,6 +327,13 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
       recovery: 'Repeat ukparl_get_constituency after a short wait with the same selection.',
       retryable: true,
     },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'limit exceeds mode cap under UKPARL_CLAMP_LIMITS=false.',
+      recovery: 'Repeat ukparl_get_constituency with limit <= cap, or omit it.',
+    },
   ],
   async handler(input, ctx) {
     const { mode } = input;
@@ -343,13 +355,23 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
     }
     if (conflicts.length > 0) throw ctx.fail('invalid_mode_arguments', conflicts.join(' '));
 
+    const query =
+      input.query !== undefined ? normalizeTypographicPunctuation(input.query) : undefined;
     const paged = mode === 'search' || mode === 'representations' || mode === 'election_results';
     const cap: typeof AREA_LIMIT | typeof CONSTITUENCY_SEARCH_TAKE_MAX =
       mode === 'search' && input.area !== undefined ? AREA_LIMIT : CONSTITUENCY_SEARCH_TAKE_MAX;
     const { limit, requestedLimit } = paged
       ? resolveLimit(input.limit ?? DEFAULT_LIMIT, cap, 'ukparl_get_constituency', ctx)
       : { limit: DEFAULT_LIMIT, requestedLimit: undefined };
-    const applied = { mode, source: 'members' as const, ...(paged ? { limit } : {}) };
+    const applied = {
+      mode,
+      source: 'members' as const,
+      ...(query !== undefined ? { query } : {}),
+      ...(input.area !== undefined ? { area: input.area } : {}),
+      ...(input.constituencyId !== undefined ? { constituencyId: input.constituencyId } : {}),
+      ...(input.electionId !== undefined ? { electionId: input.electionId } : {}),
+      ...(paged ? { limit } : {}),
+    };
     const areaNotice =
       mode === 'search' && input.area !== undefined
         ? ` Area browse returns seat ID, name, country and region only; use mode=detail with constituencyId for dates and current MP.${input.area === 'England' ? ' England seats are assembled across all nine English regions, sorted by name.' : ''}`
@@ -364,7 +386,7 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
 
     const selection = {
       mode,
-      query: input.query,
+      query,
       area: input.area,
       constituencyId: input.constituencyId,
       electionId: input.electionId,
@@ -403,7 +425,7 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
       readCollectionCursor(input.cursor, {
         source: 'members',
         selector: `constituency_${mode}`,
-        filters: { query: input.query, area: input.area, constituencyId: input.constituencyId },
+        filters: { query, area: input.area, constituencyId: input.constituencyId },
         nativePageSize: limit,
       });
 
@@ -430,13 +452,17 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
         );
         return deliver(collection.repage(rows), collection);
       }
-      const result = await getConstituencies().search(call, input.query, cursor.offset, limit);
+      const result = await getConstituencies().search(call, query, cursor.offset, limit);
       const rows = result.records;
       if (rows.length > limit || (rows.length === 0 && cursor.offset < result.total))
         throw ctx.fail(
           'upstream_contract_mismatch',
           'Constituency search returned a page that disagrees with its requested size or source total.',
         );
+      const searchEmpty =
+        query !== undefined
+          ? `${EMPTY_GUIDANCE.search} Members API text matching is literal, so accents or diacritics (for example, Ynys Môn) may be required.`
+          : EMPTY_GUIDANCE.search;
       const collection = collectionOf(
         rows,
         (shown): Payload => ({
@@ -445,7 +471,7 @@ export const ukparlGetConstituency = tool('ukparl_get_constituency', {
           ...(result.resultType !== undefined && { resultType: result.resultType }),
           page: pageFor(cursor, shown.length, result.total),
           source: result.source,
-          ...emptyGuidance(shown.length, result.total, EMPTY_GUIDANCE.search),
+          ...emptyGuidance(shown.length, result.total, searchEmpty),
         }),
       );
       return deliver(collection.repage(rows), collection);

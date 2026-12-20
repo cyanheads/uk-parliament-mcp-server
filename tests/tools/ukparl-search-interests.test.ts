@@ -23,6 +23,7 @@ import {
   initParliamentHttp,
 } from '@/services/parliament-http/parliament-http-service.js';
 import {
+  categoriesPage,
   childPaymentInterest,
   donationInterest,
   installInterests,
@@ -58,6 +59,7 @@ function paged(
   editions: Record<string, unknown> = { '773': register(773, '2025-07-14'), '832': latest },
 ) {
   return (url: URL) => {
+    if (url.pathname === '/api/v1/Categories') return categoriesPage();
     if (url.pathname === '/api/v1/Registers') return registersPage([latest], 56, 0, 1);
     if (url.pathname.startsWith('/api/v1/Registers/')) {
       const id = url.pathname.slice('/api/v1/Registers/'.length);
@@ -144,12 +146,13 @@ describe('ukparl_search_interests', () => {
 
   it('distinguishes an unknown edition (1 request pre-search) from an empty result for a known edition on both surfaces', async () => {
     const { requests } = installInterests((url) => {
+      if (url.pathname === '/api/v1/Categories') return categoriesPage();
       if (url.pathname === '/api/v1/Registers/2000000000')
         return Response.json('Register was not found', { status: 404 });
       if (url.pathname === '/api/v1/Registers/773') return register();
       return interestsPage([], 0);
     });
-    const empty = await run({ registerId: '773', categoryId: '99999' });
+    const empty = await run({ registerId: '773', categoryId: '3' });
     expect(output(empty)).toMatchObject({
       register: { id: '773', publishedDate: '2025-07-14' },
       items: [],
@@ -166,6 +169,7 @@ describe('ukparl_search_interests', () => {
       },
     });
     expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/v1/Categories',
       '/api/v1/Registers/773',
       '/api/v1/Interests',
       '/api/v1/Registers/2000000000',
@@ -218,9 +222,11 @@ describe('ukparl_search_interests', () => {
 
   it('maps every search filter including updatedFrom/updatedTo to allowlisted upstream query and echoes edition on both surfaces', async () => {
     const { requests } = installInterests((url) =>
-      url.pathname === '/api/v1/Registers'
-        ? registersPage([registerWithLinks(832, '2026-12-07')], 56, 0, 1)
-        : interestsPage([updatedDonationInterest()], 1),
+      url.pathname === '/api/v1/Categories'
+        ? categoriesPage()
+        : url.pathname === '/api/v1/Registers'
+          ? registersPage([registerWithLinks(832, '2026-12-07')], 56, 0, 1)
+          : interestsPage([updatedDonationInterest()], 1),
     );
     const result = await run({
       categoryId: '003',
@@ -234,15 +240,16 @@ describe('ukparl_search_interests', () => {
       limit: 5,
     });
     const value = output(result);
-    expect(requests).toHaveLength(2);
-    expect(requests[0]!.pathname).toBe('/api/v1/Registers');
-    expect([...requests[0]!.searchParams]).toEqual([
+    expect(requests).toHaveLength(3);
+    expect(requests[0]!.pathname).toBe('/api/v1/Categories');
+    expect(requests[1]!.pathname).toBe('/api/v1/Registers');
+    expect([...requests[1]!.searchParams]).toEqual([
       ['Skip', '0'],
       ['Take', '1'],
     ]);
-    expect(requests[1]!.origin).toBe('https://interests-api.parliament.uk');
-    expect(requests[1]!.pathname).toBe('/api/v1/Interests');
-    expect([...requests[1]!.searchParams]).toEqual([
+    expect(requests[2]!.origin).toBe('https://interests-api.parliament.uk');
+    expect(requests[2]!.pathname).toBe('/api/v1/Interests');
+    expect([...requests[2]!.searchParams]).toEqual([
       ['CategoryId', '3'],
       ['MemberId', '5041'],
       ['RegisterId', '832'],
@@ -255,7 +262,7 @@ describe('ukparl_search_interests', () => {
       ['Skip', '0'],
       ['Take', '5'],
     ]);
-    expect(requests[1]!.searchParams.has('ExpandChildInterests')).toBe(false);
+    expect(requests[2]!.searchParams.has('ExpandChildInterests')).toBe(false);
     const filters = {
       categoryId: '3',
       memberId: '5041',
@@ -600,9 +607,9 @@ describe('ukparl_search_interests', () => {
       const result = await run(input);
       expectFailure(result, 'invalid_cursor', 'same filters and no cursor or contentCursor');
     }
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(3);
 
-    // Resuming with a different limit advances from the cursor offset with 0 register requests.
+    // Resuming with a different limit advances from the cursor offset with 0 register or category requests.
     const resumed = output(
       await run({
         categoryId: '3',
@@ -614,12 +621,12 @@ describe('ukparl_search_interests', () => {
     );
     expect(resumed.items!.map((item) => item.interestId)).toEqual(['17001', '17002', '17003']);
     expect(resumed.page).toEqual({ returned: 3, total: 4, hasMore: false });
-    expect(requests).toHaveLength(3);
+    expect(requests).toHaveLength(4);
   });
 
   it('returns zero-hit guidance pointing to interest_categories and Commons/snapshot scope', async () => {
     installInterests(paged([]));
-    const result = await run({ categoryId: '999999' });
+    const result = await run({ categoryId: '3' });
     const value = output(result);
     expect(value).toMatchObject({
       delivery: 'full',
@@ -659,6 +666,7 @@ describe('ukparl_search_interests', () => {
     let summary = 'Oversized donation description 文🏛️ "quote" ``` '.repeat(700);
     let latest = registerWithLinks(832, '2026-12-07');
     installInterests((url) => {
+      if (url.pathname === '/api/v1/Categories') return categoriesPage();
       if (url.pathname === '/api/v1/Registers') return registersPage([latest], 56, 0, 1);
       if (url.pathname === '/api/v1/Registers/773') return register(773, '2025-07-14');
       if (url.pathname === '/api/v1/Registers/511') return register(511, '2024-03-18');
@@ -974,5 +982,97 @@ describe('ukparl_search_interests', () => {
     await Promise.all(pending);
     for (const call of calls) call[Symbol.dispose]();
     expect(started).toBe(2);
+  });
+
+  it('validates categoryId against cached /api/v1/Categories before registers/search, refreshes once on warm miss, and propagates errors (#72)', async () => {
+    let extraCategory = false;
+    const { requests } = installInterests((url) => {
+      if (url.pathname === '/api/v1/Categories') {
+        const base = categoriesPage();
+        if (extraCategory) {
+          base.items = [
+            ...base.items,
+            {
+              id: 77,
+              number: '99',
+              name: 'New Category',
+              parentCategoryIds: [],
+              type: 'Commons',
+              links: [],
+            },
+          ];
+          base.totalResults = base.items.length;
+        }
+        return base;
+      }
+      if (url.pathname === '/api/v1/Registers')
+        return registersPage([registerWithLinks(832, '2026-12-07')], 56, 0, 1);
+      return interestsPage([], 0);
+    });
+
+    // Unknown categoryId rejects before /api/v1/Registers or /api/v1/Interests.
+    const unknown = await run({ categoryId: '99999' });
+    expect(unknown.isError).toBe(true);
+    expectFailure(unknown, 'unknown_reference_id', '99999', 'topic=interest_categories');
+    expect(unknown.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: { recovery: { hint: expect.stringContaining('topic=interest_categories') } },
+      },
+    });
+    expect(requests.map((u) => u.pathname)).toEqual(['/api/v1/Categories']);
+
+    // Warm valid categoryId makes 0 extra /api/v1/Categories requests.
+    const valid = await run({ categoryId: '3' });
+    expect(valid.isError).not.toBe(true);
+    expect(requests.map((u) => u.pathname)).toEqual([
+      '/api/v1/Categories',
+      '/api/v1/Registers',
+      '/api/v1/Interests',
+    ]);
+
+    // Newly published category triggers 1 forced refresh and succeeds.
+    extraCategory = true;
+    const refreshed = await run({ categoryId: '77' });
+    expect(refreshed.isError).not.toBe(true);
+    expect(requests.map((u) => u.pathname)).toEqual([
+      '/api/v1/Categories',
+      '/api/v1/Registers',
+      '/api/v1/Interests',
+      '/api/v1/Categories',
+      '/api/v1/Registers',
+      '/api/v1/Interests',
+    ]);
+
+    // Upstream 500 on /api/v1/Categories propagates as http_server_error, never unknown_reference_id.
+    disposeInterests();
+    disposeParliamentHttp();
+    installInterests((url) =>
+      url.pathname === '/api/v1/Categories'
+        ? new Response('boom', { status: 500 })
+        : interestsPage([], 0),
+    );
+    const err = await run({ categoryId: '3' });
+    expect(err.isError).toBe(true);
+    expectFailure(err, 'http_server_error');
+  });
+
+  it('includes data.reason limit_exceeds_cap and recovery hint under UKPARL_CLAMP_LIMITS=false (#70)', async () => {
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const { requests } = installInterests(paged([]));
+    const rejected = await run({ limit: 21 });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: {
+          reason: 'limit_exceeds_cap',
+          recovery: { hint: expect.stringContaining('ukparl_search_interests') },
+        },
+      },
+    });
+    expect(text(rejected)).toContain('Recovery:');
+    expect(requests).toEqual([]);
   });
 });

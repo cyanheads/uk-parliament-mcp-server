@@ -21,6 +21,8 @@ import {
   IdSchema,
   LICENCE_NOTICE,
   limitInputSchema,
+  normalizeTypographicPunctuation,
+  optionalBooleanDefault,
   optionalText,
   PageSchema,
   resolveLimit,
@@ -89,12 +91,9 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
       'Party ID; active reference parties do not exhaust historical IDs.',
     ),
     house: optionalText(HouseSchema).describe('Filter most recent House; unavailable with asOf.'),
-    currentOnly: z
-      .boolean()
-      .default(false)
-      .describe(
-        'True restricts to current members; false includes former and current, but constituency still matches latest seats only.',
-      ),
+    currentOnly: optionalBooleanDefault(false).describe(
+      'True restricts to current members; false includes former and current, but constituency still matches latest seats only.',
+    ),
     asOf: optionalText(DateSchema).describe(
       'Historical date YYYY-MM-DD (name and pagination only); totals count candidates.',
     ),
@@ -298,6 +297,14 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
       recovery: 'Repeat ukparl_search_members after a short wait with the same filters.',
       retryable: true,
     },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the per-call cap.',
+      recovery:
+        'Repeat ukparl_search_members with limit at or below the cap reported in the error, or omit limit.',
+    },
   ],
   async handler(input, ctx) {
     if (input.asOf) {
@@ -318,9 +325,14 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
       ctx,
     );
     const mode = input.asOf ? ('historical' as const) : ('search' as const);
+    const name = input.name !== undefined ? normalizeTypographicPunctuation(input.name) : undefined;
+    const constituency =
+      input.constituency !== undefined
+        ? normalizeTypographicPunctuation(input.constituency)
+        : undefined;
     const query = {
-      name: input.name,
-      constituency: input.constituency,
+      name,
+      constituency,
       partyId: input.partyId,
       house: input.house,
       currentOnly: input.currentOnly,
@@ -377,7 +389,7 @@ export const ukparlSearchMembers = tool('ukparl_search_members', {
       totalCount: result.data.totalResults,
       ...(result.data.totalResults === 0
         ? {
-            guidance: `No members matched. Repeat ukparl_search_members with broader name or location text${input.currentOnly ? ', fewer filters, or currentOnly=false' : ' or fewer filters'}.`,
+            guidance: `No members matched. Repeat ukparl_search_members with broader name or location text${input.currentOnly ? ', fewer filters, or currentOnly=false' : ' or fewer filters'}.${name !== undefined || constituency !== undefined ? ' Members API text matching is literal, so accents or diacritics (for example, Órfhlaith or Ynys Môn) may be required.' : ''}`,
           }
         : {}),
       items: shown,

@@ -3,11 +3,14 @@
  * @module services/committees/committees-service
  */
 import { z } from '@cyanheads/mcp-ts-core';
+import { invalidParams } from '@cyanheads/mcp-ts-core/errors';
+import { CompleteDirectoryCache } from '@/services/parliament-http/complete-directory-cache.js';
 import {
   contractMismatch,
   getParliamentHttp,
   type ParliamentCall,
   type ParliamentHttpService,
+  type ParliamentResponse,
 } from '@/services/parliament-http/parliament-http-service.js';
 import {
   CommitteeBusinessDetailsRawSchema,
@@ -103,6 +106,10 @@ function decodeHtml(data: string): string {
 /** Fixed-route adapters; only evidence_document reads a file, the evidence Html rendition. */
 export class CommitteesService {
   private readonly http: ParliamentHttpService;
+  private readonly publicationTypeCache = new CompleteDirectoryCache<
+    'publication_types',
+    ParliamentResponse<z.infer<typeof PublicationTypeRawSchema>[]>
+  >();
   constructor(http: ParliamentHttpService) {
     this.http = http;
   }
@@ -244,6 +251,7 @@ export class CommitteesService {
     take: number,
     filters: CommitteePublicationFilters = {},
   ) {
+    await this.validatePublicationTypeIds(call, filters.publicationTypeIds);
     const response = await this.http.get(
       call,
       'committees',
@@ -413,14 +421,39 @@ export class CommitteesService {
     );
     return response ? { ...response, data: normalizePublication(response.data) } : undefined;
   }
-  /** Complete publication-type directory for ukparl_get_committee publicationTypeIds. */
-  publicationTypes(call: ParliamentCall) {
-    return this.http.get(
-      call,
-      'committees',
-      '/api/PublicationType',
-      z.array(PublicationTypeRawSchema),
+  /**
+   * Complete publication-type directory for ukparl_get_committee publicationTypeIds, cached for one
+   * hour and refreshed once if a requested ID is absent from a warm entry.
+   */
+  publicationTypes(call: ParliamentCall, requiredIds: readonly string[] = []) {
+    return this.publicationTypeCache.read(
+      'publication_types',
+      call.signal,
+      () =>
+        this.http.get(
+          call,
+          'committees',
+          '/api/PublicationType',
+          z.array(PublicationTypeRawSchema),
+        ),
+      ({ data }) => requiredIds.every((id) => data.some((item) => String(item.id) === id)),
     );
+  }
+
+  /** Reject unknown publicationTypeIds against the complete directory before reading /api/Publications. */
+  async validatePublicationTypeIds(
+    call: ParliamentCall,
+    ids: readonly string[] | undefined,
+  ): Promise<void> {
+    if (!ids?.length) return;
+    const directory = await this.publicationTypes(call, ids);
+    const known = new Set(directory.data.map((item) => String(item.id)));
+    const unknown = [...new Set(ids.filter((id) => !known.has(id)))];
+    if (unknown.length)
+      throw invalidParams(
+        `publicationTypeIds ${unknown.join(', ')} ${unknown.length === 1 ? 'is not a publication type reference ID' : 'are not publication type reference IDs'}; call ukparl_lookup_reference with topic=publication_types.`,
+        { reason: 'unknown_reference_id' },
+      );
   }
 }
 let service: CommitteesService | undefined;

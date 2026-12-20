@@ -846,7 +846,138 @@ describe('ukparl_get_constituency area search', () => {
     expect(last).toMatchObject({
       page: { returned: 1, hasMore: false, total: 651 },
       constituencies: [{ constituencyId: '651', name: 'Seat 651' }],
+      applied: { mode: 'search', area: 'Scotland' },
     });
     expect(paths(requests)).toEqual([route]);
+  });
+
+  it('normalizes typographic punctuation in search query and adds literal-matching guidance on query misses (#68)', async () => {
+    const requests = installConstituencies({
+      [`${BASE}/Search?searchText=Na+h-Eileanan+an+Iar&skip=0&take=10`]: {
+        status: 200,
+        body: { items: [], totalResults: 0, resultContext: '', skip: 0, take: 10, links: [] },
+      },
+      [`${BASE}/Search?searchText=O%27Brien&skip=0&take=10`]: {
+        status: 200,
+        body: { items: [], totalResults: 0, resultContext: '', skip: 0, take: 10, links: [] },
+      },
+    });
+
+    const enDash = await run({ mode: 'search', query: 'Na h–Eileanan an Iar' });
+    const enDashData = structured(enDash);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.searchParams.get('searchText')).toBe('Na h-Eileanan an Iar');
+    expect(enDashData.applied).toMatchObject({ query: 'Na h-Eileanan an Iar' });
+    expect(enDashData.guidance).toContain('Members API text matching is literal');
+    expect(enDashData.guidance).toContain('Ynys Môn');
+    expect(renderedPayload(text(enDash))).toMatchObject({
+      applied: { query: 'Na h-Eileanan an Iar' },
+    });
+
+    const curly = await run({ mode: 'search', query: 'O’Brien' });
+    structured(curly);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.searchParams.get('searchText')).toBe("O'Brien");
+  });
+
+  it('echoes query, area, constituencyId and electionId in applied on both surfaces and omits unsupplied fields (#71)', async () => {
+    installConstituencies({
+      [`${BASE}/1999999999`]: { status: 404, body: 'not found' },
+      [`${BASE}/Search?skip=0&take=10`]: {
+        status: 200,
+        body: { items: [], totalResults: 0, resultContext: '', skip: 0, take: 10, links: [] },
+      },
+    });
+
+    const searchRes = await run({ mode: 'search', query: '  Bath  ' });
+    const searchData = structured(searchRes);
+    expect(searchData.applied).toEqual({
+      mode: 'search',
+      source: 'members',
+      query: 'Bath',
+      limit: 10,
+    });
+    expect(renderedPayload(text(searchRes)).applied).toEqual(searchData.applied);
+
+    const unfiltered = await run({ mode: 'search' });
+    const unfilteredData = structured(unfiltered);
+    expect(unfilteredData.applied).toEqual({ mode: 'search', source: 'members', limit: 10 });
+    expect(unfilteredData.applied).not.toHaveProperty('query');
+    expect(unfilteredData.applied).not.toHaveProperty('area');
+
+    const areaRes = await run({ mode: 'search', area: 'wales', limit: 5 });
+    const areaData = structured(areaRes);
+    expect(areaData.applied).toEqual({
+      mode: 'search',
+      source: 'members',
+      area: 'Wales',
+      limit: 5,
+    });
+    expect(renderedPayload(text(areaRes)).applied).toEqual(areaData.applied);
+
+    const detailFound = await run({ mode: 'detail', constituencyId: '003308' });
+    const detailFoundData = structured(detailFound);
+    expect(detailFoundData.applied).toEqual({
+      mode: 'detail',
+      source: 'members',
+      constituencyId: '3308',
+    });
+    expect(renderedPayload(text(detailFound)).applied).toEqual(detailFoundData.applied);
+
+    const detailMiss = await run({ mode: 'detail', constituencyId: '1999999999' });
+    const detailMissData = structured(detailMiss);
+    expect(detailMissData.applied).toEqual({
+      mode: 'detail',
+      source: 'members',
+      constituencyId: '1999999999',
+    });
+    expect(renderedPayload(text(detailMiss)).applied).toEqual(detailMissData.applied);
+
+    const electionExplicit = await run({
+      mode: 'election_result',
+      constituencyId: '3308',
+      electionId: '0397',
+    });
+    const electionExplicitData = structured(electionExplicit);
+    expect(electionExplicitData.applied).toEqual({
+      mode: 'election_result',
+      source: 'members',
+      constituencyId: '3308',
+      electionId: '397',
+    });
+    expect(renderedPayload(text(electionExplicit)).applied).toEqual(electionExplicitData.applied);
+
+    const electionLatest = await run({ mode: 'election_result', constituencyId: '3308' });
+    const electionLatestData = structured(electionLatest);
+    expect(electionLatestData.applied).toEqual({
+      mode: 'election_result',
+      source: 'members',
+      constituencyId: '3308',
+    });
+    expect(electionLatestData.applied).not.toHaveProperty('electionId');
+  });
+
+  it('includes data.reason limit_exceeds_cap and recovery hint under UKPARL_CLAMP_LIMITS=false (#70)', async () => {
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const requests = installConstituencies();
+    for (const input of [
+      { mode: 'search', query: 'Bath', limit: 21 },
+      { mode: 'search', area: 'Wales', limit: 651 },
+    ] as const) {
+      const res = await run(input);
+      expect(res.isError).toBe(true);
+      expect(res.structuredContent).toMatchObject({
+        error: {
+          code: JsonRpcErrorCode.InvalidParams,
+          data: {
+            reason: 'limit_exceeds_cap',
+            recovery: { hint: expect.stringContaining('ukparl_get_constituency') },
+          },
+        },
+      });
+      expect(text(res)).toContain('Recovery:');
+    }
+    expect(requests).toEqual([]);
   });
 });

@@ -185,7 +185,7 @@ it('advertises exactly twelve read-only Parliament tools and actionable instruct
     client.notifyInitialized();
     const { result: rawListing, raw: listingReply } = await client.request('tools/list', {});
     // Every client loads this reply before its first call; measure it as the wire carried it.
-    expect(Buffer.byteLength(listingReply)).toBeLessThanOrEqual(320_000);
+    expect(Buffer.byteLength(listingReply)).toBeLessThanOrEqual(325_000);
     const listing = z
       .object({
         tools: z.array(
@@ -232,7 +232,7 @@ it('advertises exactly twelve read-only Parliament tools and actionable instruct
     );
     const constituency = entry('ukparl_get_constituency');
     expect(constituency).toHaveProperty('outputSchema');
-    expect(Buffer.byteLength(JSON.stringify(constituency))).toBeLessThanOrEqual(23_500);
+    expect(Buffer.byteLength(JSON.stringify(constituency))).toBeLessThanOrEqual(24_000);
     const interests = entry('ukparl_search_interests');
     expect(interests).toHaveProperty('outputSchema');
     expect(Buffer.byteLength(JSON.stringify(interests))).toBeLessThanOrEqual(20_000);

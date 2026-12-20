@@ -908,6 +908,7 @@ describe('ukparl_search_statements', () => {
       'invalid_cursor',
       'invalid_date_range',
       'invalid_mode_arguments',
+      'limit_exceeds_cap',
       'network_error',
       'queue_full',
       'source_changed',

@@ -344,6 +344,22 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
       retryable: true,
       thrownBy: 'service',
     },
+    {
+      reason: 'query_has_no_searchable_terms',
+      code: JsonRpcErrorCode.InvalidParams,
+      when: 'The Hansard API tokenized a supplied query to zero searchable terms (punctuation, symbols or stopwords only).',
+      recovery:
+        'Repeat ukparl_search_hansard with a query containing at least one searchable word, or omit query to filter by date, member, House or debateSectionId.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the per-call cap.',
+      recovery:
+        'Repeat ukparl_search_hansard with limit at or below the cap reported in the error, or omit limit.',
+      thrownBy: 'service',
+    },
   ],
   async handler(input, ctx) {
     validateDateRange(input.startDate, input.endDate);
@@ -387,12 +403,36 @@ export const ukparlSearchHansard = tool('ukparl_search_hansard', {
         page: selected.page,
       }),
       enrichmentFor: (selected) => {
-        const hasCorrections =
-          input.contributionKind === 'spoken' && (selected.correctionsResultCount ?? 0) > 0;
+        const isCorrections = input.contributionKind === 'corrections';
+        const hasCorrections = !isCorrections && (selected.correctionsResultCount ?? 0) > 0;
+        const limitNotice =
+          requestedLimit !== undefined
+            ? ` Requested limit ${requestedLimit} is capped at ${limit}.`
+            : '';
+        const summaryNotice = selected.items.some((item) => item.detailLevel === 'summary')
+          ? ' Some results lack ContributionTextFull and are labelled summaries; inspect their official contribution links.'
+          : '';
+        let notice: string;
+        if (isCorrections) {
+          const lordsSelected = input.house === 'lords';
+          const preArchiveDates = input.endDate !== undefined && input.endDate < '2008-12-04';
+          const emptyNotice = !empty
+            ? ''
+            : lordsSelected && preArchiveDates
+              ? ' No matches: the Corrections route holds Commons written corrections from 2008-12-04 only, so house=lords and earlier dates return no rows.'
+              : lordsSelected
+                ? ' No matches: the Corrections route holds Commons written corrections only, so house=lords returns no rows.'
+                : preArchiveDates
+                  ? ' No matches: the Corrections route starts on 2008-12-04; repeat ukparl_search_hansard with dates on or after 2008-12-04.'
+                  : ` No matches. Repeat ukparl_search_hansard with a broader query or fewer named filters.${input.startDate || input.endDate ? ' Repeat ukparl_search_hansard with a wider date range (from 2008-12-04).' : ''}`;
+          notice = `${LICENCE_NOTICE} The Corrections route holds Commons written corrections from 2008-12-04; house=lords and earlier dates return no rows. The coverage metadata describes the Spoken route.${limitNotice}${summaryNotice}${emptyNotice}`;
+        } else {
+          notice = `${LICENCE_NOTICE} Historical completeness is not guaranteed. The Parliament website warns of missing 2004–2006 content; some API records exist, which does not resolve that warning. The archive starts on 1803-11-22; the API minimum date is unknown. No legacy archive fallback is performed.${hasCorrections ? ` Published corrections exist for this search (${selected.correctionsResultCount}); repeat ukparl_search_hansard with contributionKind: "corrections" to retrieve them.` : ''}${limitNotice}${summaryNotice}${empty ? ' No matches. Repeat ukparl_search_hansard with a broader query or fewer named filters.' : ''}${empty && (input.startDate || input.endDate) ? ' Repeat ukparl_search_hansard with a wider date range.' : ''}${empty ? ' Call ukparl_lookup_reference with topic=coverage; an empty result does not establish that Parliament did not debate the topic.' : ''}`;
+        }
         return {
           applied,
           coverage: HANSARD_COVERAGE,
-          notice: `${LICENCE_NOTICE} Historical completeness is not guaranteed. The Parliament website warns of missing 2004–2006 content; some API records exist, which does not resolve that warning. The archive starts on 1803-11-22; the API minimum date is unknown. No legacy archive fallback is performed.${hasCorrections ? ` Published corrections exist for this search (${selected.correctionsResultCount}); repeat ukparl_search_hansard with contributionKind: "corrections" to retrieve them.` : ''}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${limit}.` : ''}${selected.items.some((item) => item.detailLevel === 'summary') ? ' Some results lack ContributionTextFull and are labelled summaries; inspect their official contribution links.' : ''}${empty ? ' No matches. Repeat ukparl_search_hansard with a broader query or fewer named filters.' : ''}${empty && (input.startDate || input.endDate) ? ' Repeat ukparl_search_hansard with a wider date range.' : ''}${empty ? ' Call ukparl_lookup_reference with topic=coverage; an empty result does not establish that Parliament did not debate the topic.' : ''}`,
+          notice,
           totalCount: selected.page.total,
           ...(requestedLimit !== undefined ? { requestedLimit } : {}),
           ...(selected.page.hasMore

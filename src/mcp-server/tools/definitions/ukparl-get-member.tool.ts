@@ -401,6 +401,14 @@ export const ukparlGetMember = tool('ukparl_get_member', {
       recovery: 'Repeat ukparl_get_member after a short wait with the same selectors.',
       retryable: true,
     },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the active section cap.',
+      recovery:
+        'Repeat ukparl_get_member with limit at or below the cap reported in the error, or omit limit.',
+    },
   ],
   async handler(input, ctx) {
     const voting = input.section === 'voting';

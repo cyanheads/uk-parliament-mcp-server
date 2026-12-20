@@ -1368,4 +1368,87 @@ describe('ukparl_lookup_reference live directories', () => {
       ukparlLookupReference.errors?.find((entry) => entry.reason === 'queue_full')?.when,
     ).toContain('Interests');
   });
+
+  it('folds diacritics and typographic punctuation in nameContains and returns 0 matches for lone combining marks (#68)', async () => {
+    installReference(() => ({
+      items: [
+        {
+          value: { id: 30, name: 'Sinn Féin', abbreviation: 'SF', isLordsSpiritualParty: false },
+          links: null,
+        },
+        {
+          value: {
+            id: 31,
+            name: "People's Party",
+            abbreviation: 'PP',
+            isLordsSpiritualParty: false,
+          },
+          links: null,
+        },
+        {
+          value: {
+            id: 32,
+            name: 'Co-operative Party',
+            abbreviation: 'Co-op',
+            isLordsSpiritualParty: false,
+          },
+          links: null,
+        },
+      ],
+      totalResults: 0,
+    }));
+
+    for (const [nameContains, expectedId] of [
+      ['Sinn Fein', '30'],
+      ['sinn féin', '30'],
+      ['People’s', '31'],
+      ['Co–operative', '32'],
+    ] as const) {
+      const res = await runToolContract(ukparlLookupReference, {
+        topic: 'parties',
+        house: 'commons',
+        nameContains,
+      });
+      expect(res.isError).not.toBe(true);
+      expect(
+        ukparlLookupReference.output.parse(res.structuredContent).items?.map((i) => i.id),
+      ).toEqual([expectedId]);
+    }
+
+    const loneMark = await runToolContract(ukparlLookupReference, {
+      topic: 'parties',
+      house: 'commons',
+      nameContains: '\u0301',
+    });
+    expect(loneMark.isError).not.toBe(true);
+    expect(ukparlLookupReference.output.parse(loneMark.structuredContent).items).toEqual([]);
+  });
+
+  it('notes active-only scope on topic=departments (#72) and includes limit_exceeds_cap reason under UKPARL_CLAMP_LIMITS=false (#70)', async () => {
+    installReference(() => [{ id: 50, name: 'Ministry of Justice' }]);
+    const depts = await runToolContract(ukparlLookupReference, { topic: 'departments' });
+    expect(depts.isError).not.toBe(true);
+    expect(String((depts.structuredContent as { notice?: string }).notice)).toContain(
+      'Active departments cover current departments only; historical or merged department IDs also match bills.',
+    );
+    expect(text(depts)).toContain('Active departments cover current departments only');
+
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const rejected = await runToolContract(ukparlLookupReference, {
+      topic: 'departments',
+      limit: 51,
+    });
+    expect(rejected.isError).toBe(true);
+    expect(rejected.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: {
+          reason: 'limit_exceeds_cap',
+          recovery: { hint: expect.stringContaining('ukparl_lookup_reference') },
+        },
+      },
+    });
+    expect(text(rejected)).toContain('Recovery:');
+  });
 });

@@ -442,9 +442,11 @@ describe('InterestsService', () => {
 
   it('sends only allowlisted search query keys (including RegisterId and UpdatedFrom/To when supplied), never ExpandChildInterests, and clamps Take to 20', async () => {
     const { requests } = installInterests((url) =>
-      url.pathname === '/api/v1/Registers'
-        ? registersPage([registerWithLinks(832, '2026-12-07')], 56, 0, 1)
-        : interestsPage([donationInterest()], 1),
+      url.pathname === '/api/v1/Categories'
+        ? categoriesPage()
+        : url.pathname === '/api/v1/Registers'
+          ? registersPage([registerWithLinks(832, '2026-12-07')], 56, 0, 1)
+          : interestsPage([donationInterest()], 1),
     );
     using call = getParliamentHttp().beginCall(createMockContext());
     const result = await getInterestsService().search(
@@ -461,13 +463,14 @@ describe('InterestsService', () => {
       50,
     );
     expect(result.register).toEqual({ id: '832', publishedDate: '2026-12-07' });
-    expect(requests).toHaveLength(2);
-    expect(requests[0]!.pathname).toBe('/api/v1/Registers');
-    expect([...requests[0]!.searchParams]).toEqual([
+    expect(requests).toHaveLength(3);
+    expect(requests[0]!.pathname).toBe('/api/v1/Categories');
+    expect(requests[1]!.pathname).toBe('/api/v1/Registers');
+    expect([...requests[1]!.searchParams]).toEqual([
       ['Skip', '0'],
       ['Take', '1'],
     ]);
-    const url = requests[1]!;
+    const url = requests[2]!;
     expect(url.origin).toBe('https://interests-api.parliament.uk');
     expect(url.pathname).toBe('/api/v1/Interests');
     expect([...url.searchParams]).toEqual([
@@ -490,9 +493,11 @@ describe('InterestsService', () => {
     disposeInterests();
     disposeParliamentHttp();
     const { requests: updatedRequests } = installInterests((reqUrl) =>
-      reqUrl.pathname === '/api/v1/Registers/829'
-        ? registerWithLinks(829, '2026-11-23')
-        : interestsPage([updatedDonationInterest()], 16),
+      reqUrl.pathname === '/api/v1/Categories'
+        ? categoriesPage()
+        : reqUrl.pathname === '/api/v1/Registers/829'
+          ? registerWithLinks(829, '2026-11-23')
+          : interestsPage([updatedDonationInterest()], 16),
     );
     using updatedCall = getParliamentHttp().beginCall(createMockContext());
     const updatedResult = await getInterestsService().search(
@@ -515,7 +520,7 @@ describe('InterestsService', () => {
       publishedDate: '2026-10-26',
       updatedDates: ['2026-11-11'],
     });
-    expect([...updatedRequests[1]!.searchParams]).toEqual([
+    expect([...updatedRequests[2]!.searchParams]).toEqual([
       ['CategoryId', '3'],
       ['MemberId', '5041'],
       ['RegisterId', '829'],

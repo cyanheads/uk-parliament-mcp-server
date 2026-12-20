@@ -155,6 +155,14 @@ export class HansardService {
         query,
         Object.keys(query),
       );
+      if (
+        input.query !== undefined &&
+        (!page.data.SearchTerms || page.data.SearchTerms.length === 0)
+      )
+        throw invalidParams(
+          `query ${JSON.stringify(input.query)} has no searchable words after Hansard tokenization; supply at least one searchable term or omit query.`,
+          { reason: 'query_has_no_searchable_terms', query: input.query },
+        );
       if (page.data.Results.length === 0 && skip < page.data.TotalResultCount)
         throw contractMismatch(
           'Hansard returned an empty page before its reported pagination total.',

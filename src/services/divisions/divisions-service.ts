@@ -17,7 +17,12 @@ import {
   type ParliamentQuery,
   type SideReadOutcome,
 } from '../parliament-http/parliament-http-service.js';
-import type { House, Page, Source } from '../parliament-http/parliament-models.js';
+import {
+  foldLocalSearchText,
+  type House,
+  type Page,
+  type Source,
+} from '../parliament-http/parliament-models.js';
 import {
   CommonsDivisionSchema,
   CommonsMemberVoteSchema,
@@ -509,9 +514,13 @@ export class DivisionsService {
       const payload: DivisionPayload = { ...full, partyTotals: [...groups.values()] };
       return { payload };
     }
+    const foldedParty = input.party !== undefined ? foldLocalSearchText(input.party) : undefined;
     const voters = selected.voters.filter(
       (row) =>
-        (!input.party || row.party?.toLowerCase() === input.party.toLowerCase()) &&
+        (foldedParty === undefined ||
+          (foldedParty !== '' &&
+            row.party != null &&
+            foldLocalSearchText(row.party) === foldedParty)) &&
         (!input.lobby || row.lobby === input.lobby),
     );
     if (cursor.offset > voters.length) return invalidCursor();

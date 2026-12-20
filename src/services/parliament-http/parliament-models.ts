@@ -15,6 +15,48 @@ export function optionalText<T extends z.ZodType>(schema: T) {
   );
 }
 
+/** Blank optional form fields are omitted; exact 'true'/'false' strings preserve framework repair. */
+function normalizeOptionalBoolean(value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  if (trimmed === '') return undefined;
+  if (trimmed === 'true') return true;
+  if (trimmed === 'false') return false;
+  return value;
+}
+
+/** Optional boolean accepting blank form strings as omitted while preserving 'true'/'false' repair. */
+export function optionalBoolean() {
+  return z.preprocess(normalizeOptionalBoolean, z.boolean().optional());
+}
+
+/** Blank optional boolean form fields fall back to their default while preserving 'true'/'false' repair. */
+export function optionalBooleanDefault(defaultValue: boolean) {
+  return z.preprocess(normalizeOptionalBoolean, z.boolean().default(defaultValue));
+}
+
+/** Map typographic quotes and dashes to ASCII while preserving diacritics and other characters. */
+export function normalizeTypographicPunctuation(value: string): string {
+  return value
+    .replace(/[\u2018\u2019\u201A\u201B\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F\u2033]/g, '"')
+    .replace(/[\u2012\u2013\u2014\u2015\u2212]/g, '-');
+}
+
+/**
+ * Fold text for local Parliament reference and party comparisons: lowercase, strip diacritics,
+ * map typographic quotes and dashes to ASCII, and collapse whitespace runs.
+ */
+export function foldLocalSearchText(value: string): string {
+  return normalizeTypographicPunctuation(value)
+    .toLowerCase()
+    .replace(/\p{M}+/gu, '')
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
 /** Positive int32 identifiers remain decimal strings until an upstream numeric boundary. */
 export const IdSchema = z.preprocess(
   (value) =>
@@ -154,6 +196,7 @@ export function resolveLimit(
   if (requested <= cap) return { limit: requested };
   if (!getServerConfig().clampLimits) {
     throw invalidParams(`limit must be at most ${cap} for this selection.`, {
+      reason: 'limit_exceeds_cap',
       field: 'limit',
       cap,
       requestedLimit: requested,

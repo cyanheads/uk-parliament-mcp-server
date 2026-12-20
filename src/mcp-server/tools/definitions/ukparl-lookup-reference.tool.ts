@@ -26,6 +26,7 @@ import {
 } from '@/services/parliament-http/parliament-delivery.js';
 import { getParliamentHttp } from '@/services/parliament-http/parliament-http-service.js';
 import {
+  foldLocalSearchText,
   HouseSchema,
   LICENCE_NOTICE,
   limitInputSchema,
@@ -536,6 +537,14 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
         'Repeat ukparl_lookup_reference with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
       thrownBy: 'service',
     },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the per-call cap.',
+      recovery:
+        'Repeat ukparl_lookup_reference with limit at or below the cap reported in the error, or omit limit.',
+      thrownBy: 'service',
+    },
   ],
   async handler(input, ctx) {
     const isStatic = input.topic === 'identifiers' || input.topic === 'coverage';
@@ -568,8 +577,11 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
       'ukparl_lookup_reference',
       ctx,
     );
-    const tokens = input.nameContains?.toLowerCase().split(/\s+/).sort();
-    const nameContains = tokens?.join(' ');
+    const rawTokens = input.nameContains?.toLowerCase().split(/\s+/).sort();
+    const foldedQuery =
+      input.nameContains !== undefined ? foldLocalSearchText(input.nameContains) : undefined;
+    const matchTokens = foldedQuery ? foldedQuery.split(' ').sort() : undefined;
+    const nameContains = matchTokens ? matchTokens.join(' ') : rawTokens?.join(' ');
     const applied = {
       topic: input.topic,
       ...(input.house ? { house: input.house } : {}),
@@ -671,13 +683,20 @@ export const ukparlLookupReference = tool('ukparl_lookup_reference', {
           : {}),
       }));
       sources = [result.source];
+      if (input.topic === 'departments')
+        notice +=
+          ' Active departments cover current departments only; historical or merged department IDs also match bills.';
     }
-    const filtered = tokens
-      ? items.filter((item) => {
-          const name = item.name?.toLowerCase();
-          return name !== undefined && tokens.every((token) => name.includes(token));
-        })
-      : items;
+    const filtered =
+      input.nameContains !== undefined
+        ? matchTokens
+          ? items.filter((item) => {
+              if (item.name == null) return false;
+              const foldedName = foldLocalSearchText(item.name);
+              return matchTokens.every((token) => foldedName.includes(token));
+            })
+          : []
+        : items;
     if (filtered.length === 0)
       notice +=
         input.topic === 'registers'

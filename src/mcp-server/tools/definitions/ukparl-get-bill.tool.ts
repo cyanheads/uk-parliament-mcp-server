@@ -246,6 +246,14 @@ export const ukparlGetBill = tool('ukparl_get_bill', {
       recovery: 'Repeat ukparl_get_bill after a short wait with the same selection.',
       retryable: true,
     },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the per-call cap.',
+      recovery:
+        'Repeat ukparl_get_bill with limit at or below the cap reported in the error, or omit limit.',
+    },
   ],
   async handler(input, ctx) {
     validateGetBillInput(input);

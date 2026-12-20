@@ -33,7 +33,7 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     departmentId: optionalText(IdSchema).describe(
-      'Members department ID from ukparl_lookup_reference topic=departments; distinct from answering-body IDs.',
+      'Members department ID (ukparl_lookup_reference topic=departments lists active departments only; historical IDs also match); distinct from answering-body IDs.',
     ),
     sortOrder: optionalText(BillSortOrderSchema).describe(
       'Official ordering; omission preserves the source default.',
@@ -290,6 +290,14 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
       retryable: true,
       thrownBy: 'service',
     },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the per-call cap.',
+      recovery:
+        'Repeat ukparl_search_bills with limit at or below the cap reported in the error, or omit limit.',
+      thrownBy: 'service',
+    },
   ],
   async handler(input, ctx) {
     const { limit, requestedLimit } = resolveLimit(
@@ -319,7 +327,7 @@ export const ukparlSearchBills = tool('ukparl_search_bills', {
       { ...filters, cursor: input.cursor, limit },
       call,
     );
-    const notice = `${LICENCE_NOTICE}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${limit}.` : ''}${result.payload.items.length === 0 ? ' No matches. Repeat ukparl_search_bills with a broader query or fewer named filters. Call ukparl_lookup_reference with topic=bill_stages or topic=bill_types to verify filter IDs.' : ''}`;
+    const notice = `${LICENCE_NOTICE}${requestedLimit !== undefined ? ` Requested limit ${requestedLimit} is capped at ${limit}.` : ''}${result.payload.items.length === 0 ? ' No matches. Repeat ukparl_search_bills with a broader query or fewer named filters. Call ukparl_lookup_reference with topic=bill_stages, topic=bill_types or topic=departments (active departments only) to verify filter IDs.' : ''}`;
     return deliverPayload(result.payload, {
       tool: 'ukparl_search_bills',
       selection: { ...filters, limit, cursor: input.cursor },

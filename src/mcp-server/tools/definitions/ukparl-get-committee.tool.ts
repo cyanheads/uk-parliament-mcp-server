@@ -32,6 +32,7 @@ import {
   IdSchema,
   LICENCE_NOTICE,
   limitInputSchema,
+  optionalBoolean,
   optionalText,
   PageSchema,
   resolveLimit,
@@ -85,7 +86,7 @@ const SelectionShape = {
       z.array(IdSchema).optional(),
     )
     .describe(
-      'Publications only: positive publication type IDs from ukparl_lookup_reference topic=publication_types, serialized as repeated parameters.',
+      'Publications only: validated positive publication type IDs from ukparl_lookup_reference topic=publication_types.',
     ),
   publishedFrom: optionalText(DateShapeSchema).describe(
     'Publications starting on/after this ISO date.',
@@ -175,6 +176,9 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
   input: z.object({
     ...SelectionShape,
+    acceptingEvidence: optionalBoolean().describe(
+      'Inquiries only: true selects businesses currently accepting evidence; false is the same as omitting it and is not echoed.',
+    ),
     mode: ModeSchema.default('search').describe(
       'Search, committee detail, members, business list/detail, publication list/detail, written/oral evidence list/detail, or evidence_document for evidence detail plus its Html rendition.',
     ),
@@ -396,6 +400,22 @@ export const ukparlGetCommittee = tool('ukparl_get_committee', {
       when: 'The network connection to the official API failed.',
       recovery: 'Repeat ukparl_get_committee after a short wait with the same selection.',
       retryable: true,
+    },
+    {
+      reason: 'unknown_reference_id',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'A publicationTypeIds entry is not in the complete publication types directory.',
+      recovery:
+        'Call ukparl_lookup_reference with topic=publication_types and repeat ukparl_get_committee with returned IDs.',
+    },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the active mode cap.',
+      recovery:
+        'Repeat ukparl_get_committee with limit at or below the cap reported in the error, or omit limit.',
     },
   ],
   async handler(input, ctx) {

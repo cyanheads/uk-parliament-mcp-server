@@ -13,6 +13,7 @@ import { digest, encodeCursor } from '@/services/parliament-http/parliament-curs
 import { disposeParliamentHttp } from '@/services/parliament-http/parliament-http-service.js';
 import { limitInputSchema } from '@/services/parliament-http/parliament-models.js';
 import {
+  allPublicationTypes,
   business,
   businessDetail,
   committeeDetail,
@@ -179,7 +180,9 @@ describe('ukparl_get_committee', () => {
   });
 
   it('searches unscoped publications with repeated types and preserves an empty source page', async () => {
-    const requests = installCommittees(() => page(null));
+    const requests = installCommittees((url) =>
+      url.pathname === '/api/PublicationType' ? allPublicationTypes() : page(null),
+    );
     const result = await runToolContract(ukparlGetCommittee, {
       mode: 'publications',
       query: 'artificial intelligence',
@@ -193,10 +196,13 @@ describe('ukparl_get_committee', () => {
       page: { returned: 0, total: 0, hasMore: false },
       sourcePage: { itemsState: 'null' },
     });
-    expect(requests).toHaveLength(1);
-    expect(requests[0]?.searchParams.get('SearchTerm')).toBe('artificial intelligence');
-    expect(requests[0]?.searchParams.getAll('PublicationTypeIds')).toEqual(['1', '12']);
-    expect(requests[0]?.searchParams.has('CommitteeId')).toBe(false);
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/PublicationType',
+      '/api/Publications',
+    ]);
+    expect(requests[1]?.searchParams.get('SearchTerm')).toBe('artificial intelligence');
+    expect(requests[1]?.searchParams.getAll('PublicationTypeIds')).toEqual(['1', '12']);
+    expect(requests[1]?.searchParams.has('CommitteeId')).toBe(false);
   });
 
   it('characterizes accepted neighboring selectors before diagnostic changes', async () => {
@@ -372,11 +378,13 @@ describe('ukparl_get_committee', () => {
     assertRendered(output, text(result));
   });
   it('serializes publication IDs repeatedly and retains ordered source results', async () => {
-    const requests = installCommittees(() =>
-      page([
-        { id: 52, publicationStartDate: null },
-        { id: 51, publicationStartDate: null },
-      ]),
+    const requests = installCommittees((url) =>
+      url.pathname === '/api/PublicationType'
+        ? allPublicationTypes()
+        : page([
+            { id: 52, publicationStartDate: null },
+            { id: 51, publicationStartDate: null },
+          ]),
     );
     const input = {
       mode: 'publications',
@@ -388,7 +396,11 @@ describe('ukparl_get_committee', () => {
     } as const;
     const result = await runToolContract(ukparlGetCommittee, input);
     expect(result.isError).not.toBe(true);
-    expect([...requests[0]!.searchParams]).toEqual([
+    expect(requests.map((url) => url.pathname)).toEqual([
+      '/api/PublicationType',
+      '/api/Publications',
+    ]);
+    expect([...requests[1]!.searchParams]).toEqual([
       ['CommitteeId', '11'],
       ['SortOrder', 'ResponseDateDescending'],
       ['PublicationTypeIds', '1'],
@@ -610,24 +622,32 @@ describe('ukparl_get_committee', () => {
     expect(requests).toHaveLength(0);
   });
   it.each([
-    [{ mode: 'inquiries', acceptingEvidence: 'true' }, 'CurrentlyAcceptingEvidence', 'true'],
-    [{ mode: 'inquiries', acceptingEvidence: 'false' }, 'CurrentlyAcceptingEvidence', null],
+    [{ mode: 'inquiries', acceptingEvidence: 'true' }, 'CurrentlyAcceptingEvidence', 'true', false],
+    [{ mode: 'inquiries', acceptingEvidence: 'false' }, 'CurrentlyAcceptingEvidence', null, false],
     [
       { mode: 'publications', committeeId: '11', publicationTypeIds: [1] },
       'PublicationTypeIds',
       '1',
+      true,
     ],
-  ] as const)('retains framework representation repair for %j', async (input, key, expected) => {
-    expect(ukparlGetCommittee.input.safeParse(input).success).toBe(false);
-    const requests = installCommittees(() => page([]));
-    const result = await runToolContract(
-      ukparlGetCommittee,
-      Object.fromEntries(Object.entries(input)),
-    );
-    expect(result.isError).not.toBe(true);
-    expect(requests[0]!.searchParams.get(key)).toBe(expected);
-    assertRendered(ukparlGetCommittee.output.parse(result.structuredContent), text(result));
-  });
+  ] as const)(
+    'retains string-boolean and framework representation repair for %j',
+    async (input, key, expected, repairedByFramework) => {
+      if (repairedByFramework)
+        expect(ukparlGetCommittee.input.safeParse(input).success).toBe(false);
+      const requests = installCommittees((url) =>
+        url.pathname === '/api/PublicationType' ? allPublicationTypes() : page([]),
+      );
+      const result = await runToolContract(
+        ukparlGetCommittee,
+        Object.fromEntries(Object.entries(input)),
+      );
+      expect(result.isError).not.toBe(true);
+      const queryReq = requests.find((url) => url.pathname !== '/api/PublicationType')!;
+      expect(queryReq.searchParams.get(key)).toBe(expected);
+      assertRendered(ukparlGetCommittee.output.parse(result.structuredContent), text(result));
+    },
+  );
   it.each([
     { mode: 'search', status: 'Former' },
     {
@@ -650,10 +670,12 @@ describe('ukparl_get_committee', () => {
     'binds every new selection %j to collection continuation and retains source paging',
     async (input) => {
       const requests = installCommittees((url) =>
-        page(
-          Number(url.searchParams.get('Skip')) === 0 ? [{ id: 31 }] : [],
-          Number(url.searchParams.get('Skip')) === 0 ? 2 : 1,
-        ),
+        url.pathname === '/api/PublicationType'
+          ? allPublicationTypes()
+          : page(
+              Number(url.searchParams.get('Skip')) === 0 ? [{ id: 31 }] : [],
+              Number(url.searchParams.get('Skip')) === 0 ? 2 : 1,
+            ),
       );
       const first = await runToolContract(ukparlGetCommittee, { ...input, limit: 1 });
       expect(first.isError).not.toBe(true);
@@ -685,7 +707,8 @@ describe('ukparl_get_committee', () => {
         });
         expect(text(invalid)).toContain('invalid_cursor');
       }
-      expect(requests).toHaveLength(1);
+      const expectedFirstCount = input.mode === 'publications' ? 2 : 1;
+      expect(requests).toHaveLength(expectedFirstCount);
       const past = await runToolContract(ukparlGetCommittee, { ...input, limit: 1, cursor });
       expect(past.structuredContent).toMatchObject({
         items: [],
@@ -717,7 +740,11 @@ describe('ukparl_get_committee', () => {
   ] as const)('binds every new selection %j to recursive content continuation', async (input) => {
     const field =
       input.mode === 'search' ? 'name' : input.mode === 'inquiries' ? 'title' : 'description';
-    installCommittees(() => page([{ id: 31, [field]: '<p>Preserved Ω</p> '.repeat(2000) }]));
+    installCommittees((url) =>
+      url.pathname === '/api/PublicationType'
+        ? allPublicationTypes()
+        : page([{ id: 31, [field]: '<p>Preserved Ω</p> '.repeat(2000) }]),
+    );
     const first = await runToolContract(ukparlGetCommittee, { ...input, limit: 1 });
     expect(first.isError).not.toBe(true);
     const output = ukparlGetCommittee.output.parse(first.structuredContent);
@@ -2495,5 +2522,163 @@ describe('ukparl_get_committee publications raw-window cursor deduplication (#50
     const out3 = ukparlGetCommittee.output.parse(page3.structuredContent);
     expect(out3.items?.map((item) => item.recordId)).toEqual(['103', '104']);
     expect(out3.page?.hasMore).toBe(false);
+  });
+
+  it('treats blank acceptingEvidence as omitted, keeps false unechoed, rejects non-boolean strings, and keeps JSON Schema boolean (#69)', async () => {
+    const requests = installCommittees(() => page([]));
+    for (const acceptingEvidence of ['', '   ', false]) {
+      const res = await runToolContract(ukparlGetCommittee, {
+        mode: 'inquiries',
+        query: 'AI',
+        acceptingEvidence,
+      });
+      expect(res.isError).not.toBe(true);
+      expect(requests.at(-1)!.searchParams.has('CurrentlyAcceptingEvidence')).toBe(false);
+      const wire = JSON.parse(JSON.stringify(res.structuredContent)) as { filters: object };
+      expect(wire.filters).not.toHaveProperty('acceptingEvidence');
+      expect(renderedPayload(text(res)).filters).not.toHaveProperty('acceptingEvidence');
+    }
+
+    const beforeBad = requests.length;
+    for (const bad of ['yes', 'TRUE', '1', 'maybe']) {
+      const res = await runToolContract(ukparlGetCommittee, {
+        mode: 'inquiries',
+        query: 'AI',
+        acceptingEvidence: bad,
+      });
+      expect(res.isError).toBe(true);
+      expect(res.structuredContent).toMatchObject({
+        error: { code: JsonRpcErrorCode.InvalidParams },
+      });
+    }
+    expect(requests).toHaveLength(beforeBad);
+
+    const schema = z.toJSONSchema(ukparlGetCommittee.input, {
+      io: 'input',
+      target: 'draft-2020-12',
+    });
+    expect(schema.properties?.acceptingEvidence).toMatchObject({ type: 'boolean' });
+  });
+
+  it('includes data.reason limit_exceeds_cap and recovery hint across committee modes under UKPARL_CLAMP_LIMITS=false (#70)', async () => {
+    vi.stubEnv('UKPARL_CLAMP_LIMITS', 'false');
+    resetServerConfig();
+    const requests = installCommittees(() => page([]));
+    for (const input of [
+      { mode: 'search', limit: 401 },
+      { mode: 'inquiries', limit: 551 },
+      { mode: 'publications', limit: 251 },
+      { mode: 'members', committeeId: '11', limit: 801 },
+    ] as const) {
+      const res = await runToolContract(ukparlGetCommittee, input);
+      expect(res.isError).toBe(true);
+      expect(res.structuredContent).toMatchObject({
+        error: {
+          code: JsonRpcErrorCode.InvalidParams,
+          data: {
+            reason: 'limit_exceeds_cap',
+            recovery: { hint: expect.stringContaining('ukparl_get_committee') },
+          },
+        },
+      });
+      expect(text(res)).toContain('Recovery:');
+    }
+    expect(requests).toEqual([]);
+  });
+
+  it('validates publicationTypeIds against cached /api/PublicationType, refreshes once on warm miss, and propagates directory errors (#72)', async () => {
+    let types = allPublicationTypes();
+    const requests = installCommittees((url) =>
+      url.pathname === '/api/PublicationType' ? types : page([{ id: 52 }], 1),
+    );
+
+    // Unknown ID rejects before /api/Publications with unknown_reference_id and topic=publication_types hint.
+    const unknown = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      publicationTypeIds: ['99999'],
+    });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: {
+          reason: 'unknown_reference_id',
+          recovery: { hint: expect.stringContaining('topic=publication_types') },
+        },
+      },
+    });
+    expect(text(unknown)).toContain('99999');
+    expect(text(unknown)).toContain('topic=publication_types');
+    expect(requests.map((u) => u.pathname)).toEqual(['/api/PublicationType']);
+
+    // Mixed valid + unknown rejects with 1 warm-miss refresh and 0 /api/Publications requests.
+    const mixed = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      publicationTypeIds: ['1', '88888'],
+    });
+    expect(mixed.isError).toBe(true);
+    expect(mixed.structuredContent).toMatchObject({
+      error: { data: { reason: 'unknown_reference_id' } },
+    });
+    expect(text(mixed)).toContain('88888');
+    expect(requests.map((u) => u.pathname)).toEqual([
+      '/api/PublicationType',
+      '/api/PublicationType',
+    ]);
+
+    // Valid ID uses the warm cache (0 extra /api/PublicationType requests).
+    const ok = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      publicationTypeIds: ['1', '2'],
+    });
+    expect(ok.isError).not.toBe(true);
+    expect(requests.map((u) => u.pathname)).toEqual([
+      '/api/PublicationType',
+      '/api/PublicationType',
+      '/api/Publications',
+    ]);
+
+    // Newly published type ID triggers 1 forced refresh and succeeds.
+    types = [
+      ...allPublicationTypes(),
+      {
+        id: 99,
+        name: 'New Type',
+        description: 'New publication type',
+        governmentCanRespond: false,
+        canBeResponse: false,
+        iconKey: null,
+        pluralVersion: 'New Types',
+      },
+    ];
+    const refreshed = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      publicationTypeIds: ['99'],
+    });
+    expect(refreshed.isError).not.toBe(true);
+    expect(requests.map((u) => u.pathname)).toEqual([
+      '/api/PublicationType',
+      '/api/PublicationType',
+      '/api/Publications',
+      '/api/PublicationType',
+      '/api/Publications',
+    ]);
+
+    // Directory upstream error propagates as http_server_error, never unknown_reference_id.
+    disposeCommittees();
+    disposeParliamentHttp();
+    installCommittees((url) =>
+      url.pathname === '/api/PublicationType'
+        ? new Response('server error', { status: 500 })
+        : page([]),
+    );
+    const failed = await runToolContract(ukparlGetCommittee, {
+      mode: 'publications',
+      publicationTypeIds: ['1'],
+    });
+    expect(failed.isError).toBe(true);
+    expect(failed.structuredContent).toMatchObject({
+      error: { data: { reason: 'http_server_error' } },
+    });
   });
 });

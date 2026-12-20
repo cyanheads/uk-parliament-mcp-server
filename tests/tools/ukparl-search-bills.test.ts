@@ -366,7 +366,9 @@ describe('ukparl_search_bills', () => {
           'No matches. Repeat ukparl_search_bills with a broader query or fewer named filters.',
         ),
       });
-      expect(text(result)).toContain('topic=bill_stages or topic=bill_types');
+      expect(text(result)).toContain(
+        'topic=bill_stages, topic=bill_types or topic=departments (active departments only)',
+      );
       expect(text(result)).toContain(LICENCE_NOTICE);
     },
   );
@@ -762,9 +764,16 @@ describe('ukparl_search_bills', () => {
     const rejected = await runToolContract(ukparlSearchBills, { limit: 1801 });
     expect(rejected.isError).toBe(true);
     expect(rejected.structuredContent).toMatchObject({
-      error: { code: JsonRpcErrorCode.InvalidParams },
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: {
+          reason: 'limit_exceeds_cap',
+          recovery: { hint: expect.stringContaining('ukparl_search_bills') },
+        },
+      },
     });
     expect(text(rejected)).toContain('at most 1800');
+    expect(text(rejected)).toContain('Recovery:');
     expect(requests).toHaveLength(0);
 
     const allowed = await runToolContract(ukparlSearchBills, { limit: 1800 });
@@ -776,5 +785,16 @@ describe('ukparl_search_bills', () => {
       .parse(z.toJSONSchema(limitInputSchema({ defaultLimit: 10, maxCap: 1800 })));
     expect(strictSchema.maximum).toBe(1800);
     expect(strictSchema.default).toBe(10);
+  });
+
+  it('forwards historical and merged departmentIds directly without rejecting against the active-only departments directory (#72)', async () => {
+    const requests = installBills(() => page([bill()], 1));
+    for (const departmentId of ['47', '1005', '1006']) {
+      const res = await runToolContract(ukparlSearchBills, { departmentId, limit: 1 });
+      expect(res.isError).not.toBe(true);
+      expect(requests.at(-1)!.pathname).toBe('/api/v1/Bills');
+      expect(requests.at(-1)!.searchParams.get('DepartmentId')).toBe(departmentId);
+    }
+    expect(requests).toHaveLength(3);
   });
 });

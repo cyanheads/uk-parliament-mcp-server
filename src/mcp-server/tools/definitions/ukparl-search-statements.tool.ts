@@ -318,6 +318,14 @@ export const ukparlSearchStatements = tool('ukparl_search_statements', {
       recovery:
         'Repeat ukparl_search_statements with its original filters and any collection cursor, but no contentCursor, then follow the new content cursors.',
     },
+    {
+      reason: 'limit_exceeds_cap',
+      code: JsonRpcErrorCode.InvalidParams,
+      thrownBy: 'service',
+      when: 'UKPARL_CLAMP_LIMITS=false and limit exceeds the per-call cap.',
+      recovery:
+        'Repeat ukparl_search_statements with limit at or below the cap reported in the error, or omit limit.',
+    },
   ],
   async handler(input, ctx) {
     const { mode, statementId } = input;

@@ -1242,9 +1242,16 @@ describe('ukparl_search_hansard', () => {
     const rejected = await runToolContract(ukparlSearchHansard, { limit: 101 });
     expect(rejected.isError).toBe(true);
     expect(rejected.structuredContent).toMatchObject({
-      error: { code: JsonRpcErrorCode.InvalidParams },
+      error: {
+        code: JsonRpcErrorCode.InvalidParams,
+        data: {
+          reason: 'limit_exceeds_cap',
+          recovery: { hint: expect.stringContaining('ukparl_search_hansard') },
+        },
+      },
     });
     expect(text(rejected)).toContain('100');
+    expect(text(rejected)).toContain('Recovery:');
     expect(requests).toHaveLength(1);
 
     const allowed = await runToolContract(ukparlSearchHansard, { limit: 100 });
@@ -1261,5 +1268,171 @@ describe('ukparl_search_hansard', () => {
       target: 'draft-2020-12',
     });
     expect(strictSchema.properties?.limit).toMatchObject({ maximum: 100 });
+  });
+
+  it('reports Commons-only 2008-12-04 corrections coverage and avoids Spoken archive hints on corrections (#66)', async () => {
+    installHansard((url) => {
+      if (url.pathname.endsWith('/Corrections.json')) {
+        if (
+          url.searchParams.get('queryParameters.house') === 'Lords' ||
+          url.searchParams.get('queryParameters.endDate') === '2008-12-03' ||
+          url.searchParams.get('queryParameters.searchTerm') === 'zzznomatch'
+        )
+          return {
+            SearchTerms: url.searchParams.get('queryParameters.searchTerm') ? ['zzznomatch'] : null,
+            SpokenResultCount: 0,
+            WrittenResultCount: 0,
+            CorrectionsResultCount: 0,
+            DivisionsResultCount: 0,
+            Results: [],
+            TotalResultCount: 0,
+          };
+        return {
+          SearchTerms: null,
+          SpokenResultCount: 0,
+          WrittenResultCount: 0,
+          CorrectionsResultCount: 1,
+          DivisionsResultCount: 0,
+          Results: [
+            {
+              ...contribution(10117555),
+              Section: 'Written Corrections',
+              SittingDate: '2008-12-04T00:00:00',
+            },
+          ],
+          TotalResultCount: 1,
+        };
+      }
+      return { ...spoken([]), TotalResultCount: 0 };
+    });
+
+    // Non-empty corrections search reports Corrections coverage (2008-12-04, Commons-only), never Spoken 1803.
+    const corrHit = await runToolContract(ukparlSearchHansard, {
+      contributionKind: 'corrections',
+    });
+    output(corrHit);
+    expect((corrHit.structuredContent as { coverage?: { source: string } }).coverage?.source).toBe(
+      'spoken_api',
+    );
+    for (const surface of [corrHit.structuredContent, renderedPayload(text(corrHit))]) {
+      const notice = String((surface as { notice?: string }).notice);
+      expect(notice).toContain('2008-12-04');
+      expect(notice).toContain('Commons written corrections');
+      expect(notice).not.toContain('1803');
+      expect(notice).not.toContain('Spoken contributions');
+    }
+
+    // Empty Lords corrections explains Commons-only coverage and omits Spoken broaden/topic=coverage hints.
+    const corrLords = await runToolContract(ukparlSearchHansard, {
+      contributionKind: 'corrections',
+      house: 'lords',
+    });
+    output(corrLords);
+    for (const surface of [corrLords.structuredContent, renderedPayload(text(corrLords))]) {
+      const notice = String((surface as { notice?: string }).notice);
+      expect(notice).toContain('Commons written corrections');
+      expect(notice).toContain('2008-12-04');
+      expect(notice).not.toContain('1803');
+      expect(notice).not.toContain('topic=coverage');
+      expect(notice).not.toContain('broaden query or dates');
+    }
+
+    // Empty pre-2008-12-04 corrections explains the 2008-12-04 start date without Spoken archive hints.
+    const corrPre2008 = await runToolContract(ukparlSearchHansard, {
+      contributionKind: 'corrections',
+      startDate: '2000-01-01',
+      endDate: '2008-12-03',
+    });
+    output(corrPre2008);
+    for (const surface of [corrPre2008.structuredContent, renderedPayload(text(corrPre2008))]) {
+      const notice = String((surface as { notice?: string }).notice);
+      expect(notice).toContain('2008-12-04');
+      expect(notice).not.toContain('1803');
+      expect(notice).not.toContain('topic=coverage');
+    }
+
+    // Empty post-2008 Commons corrections still suggests broadening filters (without topic=coverage or 1803).
+    const corrPost2008Miss = await runToolContract(ukparlSearchHansard, {
+      contributionKind: 'corrections',
+      query: 'zzznomatch',
+      startDate: '2024-01-01',
+    });
+    output(corrPost2008Miss);
+    const postNotice = String((corrPost2008Miss.structuredContent as { notice?: string }).notice);
+    expect(postNotice).toContain('No matches.');
+    expect(postNotice).toContain('from 2008-12-04');
+    expect(postNotice).not.toContain('1803');
+    expect(postNotice).not.toContain('topic=coverage');
+
+    // Spoken empty search keeps the existing 1803 + topic=coverage Spoken notice unchanged.
+    const spokenMiss = await runToolContract(ukparlSearchHansard, { query: 'zzznomatch' });
+    output(spokenMiss);
+    const spokenNotice = String((spokenMiss.structuredContent as { notice?: string }).notice);
+    expect(spokenNotice).toContain('1803');
+    expect(spokenNotice).toContain('topic=coverage');
+  });
+
+  it('rejects queries that Hansard tokenizes to empty SearchTerms on spoken and corrections while allowing valid matches and misses (#67)', async () => {
+    installHansard((url) => {
+      const term = url.searchParams.get('queryParameters.searchTerm');
+      if (term === '???' || term === 'the' || term === '£€') {
+        return {
+          SearchTerms: [],
+          SpokenResultCount: 0,
+          WrittenResultCount: 0,
+          CorrectionsResultCount: 0,
+          DivisionsResultCount: 0,
+          Results: [contribution(1)],
+          TotalResultCount: url.pathname.endsWith('/Corrections.json') ? 7526 : 14183328,
+        };
+      }
+      if (term === 'zzzznonexistentwordxyz') {
+        return {
+          SearchTerms: ['zzzznonexistentwordxyz'],
+          SpokenResultCount: 0,
+          WrittenResultCount: 0,
+          CorrectionsResultCount: 0,
+          DivisionsResultCount: 0,
+          Results: [],
+          TotalResultCount: 0,
+        };
+      }
+      if (term === 'the health') {
+        return { ...spoken([contribution(2)], 434529), SearchTerms: ['health'] };
+      }
+      return { ...spoken([contribution(3)], 10), SearchTerms: null };
+    });
+
+    for (const contributionKind of ['spoken', 'corrections'] as const) {
+      for (const query of ['???', 'the', '£€']) {
+        const res = await runToolContract(ukparlSearchHansard, { query, contributionKind });
+        expect(res.isError).toBe(true);
+        expect(res.structuredContent).toMatchObject({
+          error: {
+            code: JsonRpcErrorCode.InvalidParams,
+            data: {
+              reason: 'query_has_no_searchable_terms',
+              recovery: { hint: expect.stringContaining('ukparl_search_hansard') },
+            },
+          },
+        });
+        expect(text(res)).toContain('query_has_no_searchable_terms');
+        expect(text(res)).toContain('Recovery:');
+      }
+    }
+
+    // Negative controls: real zero-hit query, stopword+content query, and omitted query all succeed.
+    const zeroHit = output(
+      await runToolContract(ukparlSearchHansard, { query: 'zzzznonexistentwordxyz' }),
+    );
+    expect(zeroHit.items).toEqual([]);
+    expect(zeroHit.page).toEqual({ returned: 0, total: 0, hasMore: false });
+
+    const mixed = output(await runToolContract(ukparlSearchHansard, { query: 'the health' }));
+    expect(mixed.items).toHaveLength(1);
+    expect(mixed.page?.total).toBe(434529);
+
+    const omitted = output(await runToolContract(ukparlSearchHansard, {}));
+    expect(omitted.items).toHaveLength(1);
   });
 });
